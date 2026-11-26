@@ -430,6 +430,33 @@ button.awra-status-pill:hover {
   color: var(--awra-muted) !important;
 }
 
+.awra-popover__community {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--awra-border);
+  border-radius: 10px;
+  color: #ffffff;
+  text-decoration: none;
+  transition: border-color 140ms ease;
+}
+
+.awra-popover__community:hover {
+  border-color: var(--awra-border-hover);
+}
+
+.awra-popover__community strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.awra-popover__community span {
+  color: var(--awra-muted);
+  font-size: 11px;
+}
+
 .awra-content-view {
   display: flex;
   width: min(100%, 410px);

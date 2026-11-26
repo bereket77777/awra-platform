@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import "./PracticeScreen.css";
 
+const TELEGRAM_GROUP_URL =
+  import.meta.env.VITE_TELEGRAM_GROUP_URL || "https://t.me/tAwraGroup";
+
 function ProfileIcon() {
   return (
     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
@@ -532,6 +535,15 @@ export default function PracticeScreen({
                 <p className="awra-popover__badge">{vip ? "VIP" : badge}</p>
               )}
               */}
+              <a
+                className="awra-popover__community"
+                href={TELEGRAM_GROUP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <strong>Join the AWRA community</strong>
+                <span>Awra / አውራ on Telegram</span>
+              </a>
               <button
                 type="button"
                 className="awra-popover__signout"
