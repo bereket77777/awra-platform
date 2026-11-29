@@ -181,7 +181,11 @@ async function sendChannelEvent(channel, subscribed, event, payload) {
   if (!channel || !subscribed) return false;
   try {
     const result = await channel.send({ type: "broadcast", event, payload });
-    return result === "ok";
+    if (result !== "ok") {
+      logError("send-channel-event", { event, channel: channel.topic, status: result });
+      return false;
+    }
+    return true;
   } catch (error) {
     logError(`send-${event}`, error);
     return false;
@@ -259,8 +263,11 @@ function disposeSession(session, audioRef) {
 
   if (session.peerConnection) {
     session.peerConnection.onicecandidate = null;
+    session.peerConnection.onicecandidateerror = null;
     session.peerConnection.ontrack = null;
     session.peerConnection.onconnectionstatechange = null;
+    session.peerConnection.oniceconnectionstatechange = null;
+    session.peerConnection.onsignalingstatechange = null;
     session.peerConnection.onnegotiationneeded = null;
     session.peerConnection.close();
   }
@@ -1076,6 +1083,7 @@ export default function App() {
   async function startRoom(session, partnerUserId, roomId) {
     session.partnerUserId = partnerUserId;
     session.roomId = roomId;
+    let roomSubscribeFailure = "";
 
     try {
       session.localStream = await navigator.mediaDevices.getUserMedia({
@@ -1096,7 +1104,9 @@ export default function App() {
       peerConnection.ontrack = (event) => {
         if (!audioRef.current) return;
         audioRef.current.srcObject = event.streams[0] ?? new MediaStream([event.track]);
-        void audioRef.current.play().catch(() => { });
+        void audioRef.current.play().catch((error) => {
+          logError("remote-audio-play", error);
+        });
       };
       peerConnection.onicecandidate = (event) => {
         if (!event.candidate || session.disposed) return;
@@ -1111,7 +1121,24 @@ export default function App() {
         }
       };
 
+      const logPeerConnectionState = () => {
+        console.info("[AWRA:peer-connection-state]", {
+          connectionState: peerConnection.connectionState,
+          iceConnectionState: peerConnection.iceConnectionState,
+          signalingState: peerConnection.signalingState,
+        });
+      };
+      peerConnection.onicecandidateerror = (event) => {
+        logError("ice-candidate-error", {
+          url: event.url,
+          errorCode: event.errorCode,
+          errorText: event.errorText,
+        });
+      };
+      peerConnection.oniceconnectionstatechange = logPeerConnectionState;
+      peerConnection.onsignalingstatechange = logPeerConnectionState;
       peerConnection.onconnectionstatechange = () => {
+        logPeerConnectionState();
         const state = peerConnection.connectionState;
         if (session.disposed) return;
 
@@ -1278,7 +1305,7 @@ export default function App() {
 
       let initialSubscribeSettled = false;
       await new Promise((resolve, reject) => {
-        roomChannel.subscribe((status) => {
+        roomChannel.subscribe((status, err) => {
           if (session.disposed) return;
 
           if (status === "SUBSCRIBED") {
@@ -1299,12 +1326,16 @@ export default function App() {
 
           if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
             session.roomSubscribed = false;
+            roomSubscribeFailure = `status=${status}; error=${err?.message ?? "none"}`;
+            logError("room-channel-subscribe", { status, error: err });
             if (!initialSubscribeSettled) {
               initialSubscribeSettled = true;
               reject(new Error("Room channel unavailable."));
             } else {
-              logError("room-channel-dropped", new Error(`status=${status}`));
-              failSession(session, "Lost connection to the voice service. Please try again.");
+              failSession(
+                session,
+                `Lost connection to the voice service (${roomSubscribeFailure}). Please try again.`,
+              );
             }
           }
         });
@@ -1327,11 +1358,13 @@ export default function App() {
     } catch (error) {
       logError("start-room", error);
       const message =
-        error?.name === "NotAllowedError" || error?.name === "SecurityError"
-          ? "Microphone access was denied. Allow microphone access in your browser and try again."
-          : error?.name === "NotFoundError"
-            ? "No microphone was found. Connect a microphone and try again."
-            : "Couldn't connect to the voice room. Please try again.";
+        roomSubscribeFailure
+          ? `Couldn't connect to the voice room (${roomSubscribeFailure}).`
+          : error?.name === "NotAllowedError" || error?.name === "SecurityError"
+            ? "Microphone access was denied. Allow microphone access in your browser and try again."
+            : error?.name === "NotFoundError"
+              ? "No microphone was found. Connect a microphone and try again."
+              : "Couldn't connect to the voice room. Please try again.";
       failSession(session, message);
     }
   }
@@ -1464,7 +1497,7 @@ export default function App() {
         evaluateMatch(session, lobbyChannel);
       });
 
-    lobbyChannel.subscribe((status) => {
+    lobbyChannel.subscribe((status, err) => {
       if (session.disposed) return;
       if (status === "SUBSCRIBED") {
         session.lobbySubscribed = true;
@@ -1482,7 +1515,11 @@ export default function App() {
       } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
         session.lobbySubscribed = false;
         if (session.matchState !== "matched") {
-          failSession(session, "Couldn't connect to the voice service. Please try again.");
+          logError("lobby-channel-subscribe", { status, error: err });
+          failSession(
+            session,
+            `Couldn't connect to the voice service (status=${status}; error=${err?.message ?? "none"}). Please try again.`,
+          );
         }
       }
     });
