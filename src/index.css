@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+:root {
+  --awra-control-radius: 6px;
+  --awra-card-radius: 12px;
+  --awra-app-shadow: 0 16px 42px rgba(0, 0, 0, 0.65);
+}
+
 html {
   color-scheme: dark;
 }

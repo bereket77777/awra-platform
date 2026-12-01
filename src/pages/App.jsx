@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useRef, useState } from "react";
 import AwraButton from "../components/AwraButton.jsx";
 import PracticeScreen from "../features/voice-session/PracticeScreen.jsx";
+import WelcomeOnboarding from "../features/onboarding/WelcomeOnboarding.jsx";
 import supabase from "../lib/supabase.js";
 
 /**
@@ -295,6 +296,7 @@ export default function App() {
   const [taskError, setTaskError] = useState("");
   const [pendingTaskIds, setPendingTaskIds] = useState([]);
   const [authMode, setAuthMode] = useState("signin"); // "signin" | "signup"
+  const [showAuthScreen, setShowAuthScreen] = useState(false);
   const [fullName, setFullName] = useState("");
   const [englishLevel, setEnglishLevel] = useState("");
   const [email, setEmail] = useState("");
@@ -1025,6 +1027,7 @@ export default function App() {
     setSession(null);
     resetUserScopedState();
     setAuthMode("signin");
+    setShowAuthScreen(false);
     setFullName("");
     setEnglishLevel("");
     setEmail("");
@@ -1558,13 +1561,23 @@ export default function App() {
     "Speaker";
   const userEnglishLevel = user?.user_metadata?.english_level;
   const isIdleDashboard = Boolean(user) && callState === "idle";
+  const isWelcomeScreen = !authLoading && !user && !showAuthScreen;
   const unreadCount = notifications.filter((notification) => !notification.read_at).length;
 
   return (
-    <div className={`mx-auto flex min-h-dvh max-w-md flex-col bg-black px-5 text-white ${isIdleDashboard ? "pt-6" : "py-6"}`}>
-      {!isIdleDashboard && (
+    <div className={isWelcomeScreen ? "" : `mx-auto flex min-h-dvh max-w-md flex-col bg-black px-5 text-white ${isIdleDashboard ? "pt-6" : "py-6"}`}>
+      {!isIdleDashboard && !isWelcomeScreen && (
         <header className="flex items-center justify-between border-b border-white/15 pb-4">
           <h1 className="text-xl font-semibold tracking-wide">AWRA</h1>
+          {!user && showAuthScreen && (
+            <button
+              type="button"
+              onClick={() => setShowAuthScreen(false)}
+              className="text-sm text-white/70 transition-colors hover:text-white"
+            >
+              Back
+            </button>
+          )}
           {user && callState !== "idle" && (
             <div className="flex items-center gap-2.5">
               {/* TODO: Re-enable guest flow: restore VIP and advisor-position badges in the call header.
@@ -1592,9 +1605,22 @@ export default function App() {
         </header>
       )}
 
-      <main className={isIdleDashboard ? "flex min-h-0 flex-1 flex-col py-0" : "my-auto py-10"}>
+      <main className={isWelcomeScreen ? "" : isIdleDashboard ? "flex min-h-0 flex-1 flex-col py-0" : "my-auto py-10"}>
         {authLoading ? (
           <p role="status" aria-live="polite" className="text-sm text-white/60">Loading...</p>
+        ) : !user && !showAuthScreen ? (
+          <WelcomeOnboarding
+            onSignIn={() => {
+              setAuthMode("signin");
+              setAuthError("");
+              setShowAuthScreen(true);
+            }}
+            onCreateAccount={() => {
+              setAuthMode("signup");
+              setAuthError("");
+              setShowAuthScreen(true);
+            }}
+          />
         ) : !user ? (
           <section
             className={callState === "idle" ? "flex min-h-0 flex-1 flex-col" : "space-y-6"}
