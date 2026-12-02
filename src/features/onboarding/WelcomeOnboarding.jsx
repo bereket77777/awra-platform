@@ -24,22 +24,31 @@ const slides = [
     kind: "community",
   },
   {
-    eyebrow: "A smarter way to keep growing",
-    title: "Feedback after every call.",
+    eyebrow: "See your own rhythm",
+    title: "Track your progress visually.",
     description:
-      "Next up: smart level matching and post-session AI pronunciation insights so you improve faster.",
-    kind: "feedback",
+      "View a simple graph of your consistency over time—focused on your own growth, not competing with anyone else.",
+    kind: "consistency",
   },
   {
-    eyebrow: "Your next chapter starts here",
-    title: "Built for where you're going.",
+    eyebrow: "Plan on your own terms",
+    title: "Set the tasks that fit your day.",
     description:
-      "Join early as a founding member as AWRA grows into a complete speaking and career-readiness platform.",
-    kind: "roadmap",
+      "Add whatever helps you stay consistent—whether that's a specific time to practice, listening to a podcast, or your next voice session.",
+    kind: "plan",
   },
 ];
 
 const waveform = [12, 21, 15, 29, 18, 35, 22, 14, 27, 17, 33, 20, 12, 25, 16, 30, 19, 11];
+const practiceWeek = [
+  { day: "Mon", minutes: 10 },
+  { day: "Tue", minutes: 20 },
+  { day: "Wed", minutes: 0 },
+  { day: "Thu", minutes: 15 },
+  { day: "Fri", minutes: 25 },
+  { day: "Sat", minutes: 10 },
+  { day: "Sun", minutes: 20 },
+];
 
 function Avatar({ initials, color = "sage" }) {
   return <span className={`onboarding-avatar onboarding-avatar--${color}`}>{initials}</span>;
@@ -121,37 +130,54 @@ function Preview({ kind }) {
     );
   }
 
-  if (kind === "feedback") {
+  if (kind === "consistency") {
+    const totalPracticeMinutes = practiceWeek.reduce((total, { minutes }) => total + minutes, 0);
+    const activePracticeDays = practiceWeek.filter(({ minutes }) => minutes > 0).length;
+
     return (
-      <div className="preview-card preview-card--feedback">
+      <div className="preview-card preview-card--consistency">
         <div className="preview-topline">
-          <span className="preview-label">YOUR SESSION RECAP</span>
-          <span className="soon-pill">COMING SOON</span>
+          <span className="preview-label">YOUR CONSISTENCY</span>
+          <span className="preview-badge">THIS WEEK</span>
         </div>
-        <div className="feedback-title"><span className="feedback-spark">✳</span><div><strong>AI Fluency &amp; Pronunciation Feedback</strong><span>Powered by theday.io</span></div></div>
-        <div className="feedback-score">
-          <div className="score-ring"><strong>86</strong><span>/100</span></div>
-          <div className="score-copy"><strong>Clear & confident</strong><span>Your fluency is growing with every conversation.</span></div>
+        <div className="consistency-chart">
+          {practiceWeek.map(({ day, minutes }) => (
+            <div className="consistency-day" key={day}>
+              <span className={`consistency-bar${minutes === 0 ? " is-rest" : ""}`} style={{ height: `${Math.max((minutes / 25) * 58, 8)}%` }} />
+              <span className="consistency-day-meta">
+                <span className="consistency-day-label">{day}</span>
+                <span className="consistency-minutes">{minutes}m</span>
+              </span>
+            </div>
+          ))}
         </div>
-        <div className="feedback-tags"><span>Pronunciation <b>↗</b></span><span>Speaking pace <b>↗</b></span></div>
+        <div className="consistency-footer">
+          Total: {totalPracticeMinutes} min <span>•</span> {activePracticeDays}/{practiceWeek.length} days active <span>•</span> Personal pace
+        </div>
       </div>
     );
   }
 
+  const practiceTasks = [
+    { checked: true, text: "10-min peer voice call • 8:30 PM" },
+    { checked: true, text: "Listen to 15 min English podcast" },
+    { checked: false, text: "Review 5 phrases before sleep" },
+  ];
+
   return (
-    <div className="preview-card preview-card--roadmap">
+    <div className="preview-card preview-card--plan">
       <div className="preview-topline">
-        <span className="preview-label">THE AWRA ROADMAP</span>
-        <span className="roadmap-mark">01 — 03</span>
+        <span className="preview-label">MY PRACTICE PLAN</span>
+        <span className="preview-badge">FLEXIBLE</span>
       </div>
-      <div className="roadmap-list">
-        <div className="roadmap-item is-now"><span className="roadmap-number">01</span><div><span>NOW</span><strong>1-on-1 Voice Rooms</strong></div><i>✓</i></div>
-        <div className="roadmap-connector" />
-        <div className="roadmap-item"><span className="roadmap-number">02</span><div><span>NEXT</span><strong>AI Pronunciation Coach</strong></div><i>✳</i></div>
-        <div className="roadmap-connector" />
-        <div className="roadmap-item"><span className="roadmap-number">03</span><div><span>FUTURE</span><strong>24/7 AI Partner & Mock Interviews</strong></div><i>↗</i></div>
+      <div className="plan-checklist">
+        {practiceTasks.map(({ checked, text }) => (
+          <div className="plan-task" key={text}>
+            <span className={`plan-check${checked ? " is-checked" : ""}`} aria-hidden="true">{checked ? "✓" : ""}</span>
+            <span className="plan-task-text">{text}</span>
+          </div>
+        ))}
       </div>
-      <div className="roadmap-footer">A bigger voice for a bigger future.</div>
     </div>
   );
 }
@@ -206,7 +232,7 @@ export default function WelcomeOnboarding({ onSignIn, onCreateAccount }) {
           <button type="button" className="final-back" onClick={() => goToSlide(slides.length - 1)}><ArrowIcon direction="back" /> Back to overview</button>
         </main>
       ) : (
-        <main className="onboarding-main">
+        <main className={`onboarding-main${activeSlide >= 3 ? " onboarding-main--personal-growth" : ""}`}>
           <div className="onboarding-preview" aria-hidden="true"><Preview kind={slide.kind} /></div>
           <section className="onboarding-copy" aria-live="polite">
             <div className="onboarding-eyebrow"><span />{slide.eyebrow}</div>
