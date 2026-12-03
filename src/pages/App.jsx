@@ -3,6 +3,7 @@ import AwraButton from "../components/AwraButton.jsx";
 import PracticeScreen from "../features/voice-session/PracticeScreen.jsx";
 import WelcomeOnboarding from "../features/onboarding/WelcomeOnboarding.jsx";
 import supabase from "../lib/supabase.js";
+import { localScheduleToUtc } from "../lib/taskSchedule.js";
 
 /**
  * AWRA — this pass fixes (see chat for the full writeup):
@@ -97,6 +98,12 @@ function getLocalDateKey(date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function base64UrlToUint8Array(value) {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(window.atob(base64), (character) => character.charCodeAt(0));
 }
 
 function readActivityData(userId) {
@@ -292,9 +299,16 @@ export default function App() {
   const [tasks, setTasks] = useState([]);
   const [tasksLoading, setTasksLoading] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
+  const [taskDate, setTaskDate] = useState(getLocalDateKey(new Date()));
+  const [taskTime, setTaskTime] = useState("");
+  const [taskReminderEnabled, setTaskReminderEnabled] = useState(false);
   const [taskSubmitting, setTaskSubmitting] = useState(false);
   const [taskError, setTaskError] = useState("");
   const [pendingTaskIds, setPendingTaskIds] = useState([]);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushPending, setPushPending] = useState(false);
+  const [pushError, setPushError] = useState("");
+  const [pushMessage, setPushMessage] = useState("");
   const [authMode, setAuthMode] = useState("signin"); // "signin" | "signup"
   const [showAuthScreen, setShowAuthScreen] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -315,8 +329,15 @@ export default function App() {
     setTasksLoading(Boolean(userId));
     setTaskError("");
     setTaskTitle("");
+    setTaskDate(getLocalDateKey(new Date()));
+    setTaskTime("");
+    setTaskReminderEnabled(false);
     setTaskSubmitting(false);
     setPendingTaskIds([]);
+    setPushEnabled(false);
+    setPushPending(false);
+    setPushError("");
+    setPushMessage("");
 
     if (!userId) {
       setProfile(null);
@@ -543,6 +564,48 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    if (
+      !activeUserId ||
+      !supabase ||
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window)
+    ) {
+      return undefined;
+    }
+
+    async function checkPushSubscription() {
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (!subscription) {
+          if (!cancelled) setPushEnabled(false);
+          return;
+        }
+
+        const { data, error } = await supabase
+          .from("push_subscriptions")
+          .select("id")
+          .eq("user_id", activeUserId)
+          .eq("endpoint", subscription.endpoint)
+          .maybeSingle();
+        if (error) throw error;
+        if (!cancelled) setPushEnabled(Boolean(data));
+      } catch (error) {
+        if (!cancelled) {
+          logError("push-subscription-status", error);
+          setPushError("Unable to check push notification status.");
+        }
+      }
+    }
+
+    void checkPushSubscription();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUserId]);
+
+  useEffect(() => {
+    let cancelled = false;
 
     if (!activeUserId || !supabase) {
       return () => {
@@ -577,18 +640,39 @@ export default function App() {
       return;
     }
 
+    let utcSchedule = null;
+    if (taskTime) {
+      try {
+        utcSchedule = localScheduleToUtc(taskDate, taskTime);
+      } catch (error) {
+        setTaskError(error.message);
+        return;
+      }
+    } else if (taskReminderEnabled) {
+      setTaskError("Choose a date and time to enable this reminder.");
+      return;
+    }
+
     setTaskSubmitting(true);
     setTaskError("");
     try {
+      const newTask = {
+        user_id: activeUserId,
+        title: trimmedTitle,
+        reminder_enabled: taskReminderEnabled,
+        ...(utcSchedule ?? {}),
+      };
       const { data, error } = await supabase
         .from("tasks")
-        .insert({ user_id: activeUserId, title: trimmedTitle })
+        .insert(newTask)
         .select("*")
         .single();
       if (error) throw error;
       if (activitySummaryUserIdRef.current === activeUserId) {
         setTasks((currentTasks) => [data, ...currentTasks]);
         setTaskTitle("");
+        setTaskTime("");
+        setTaskReminderEnabled(false);
       }
     } catch (error) {
       logError("task-add", error);
@@ -597,6 +681,146 @@ export default function App() {
       }
     } finally {
       if (activitySummaryUserIdRef.current === activeUserId) setTaskSubmitting(false);
+    }
+  }
+
+  async function saveTaskReminder(taskId, schedule) {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!activeUserId || !supabase || !task || pendingTaskIds.includes(taskId)) return;
+
+    let utcSchedule = null;
+    if (schedule.localTime) {
+      try {
+        utcSchedule = localScheduleToUtc(schedule.localDate, schedule.localTime);
+      } catch (error) {
+        setTaskError(error.message);
+        return;
+      }
+    } else if (schedule.reminderEnabled) {
+      setTaskError("Choose a date and time to enable this reminder.");
+      return;
+    }
+
+    const updates = {
+      reminder_enabled: schedule.reminderEnabled,
+      reminded_for_date: null,
+      ...(utcSchedule ?? { scheduled_time: null }),
+    };
+    setTaskPending(taskId, true);
+    setTaskError("");
+    try {
+      const { data, error } = await supabase
+        .from("tasks")
+        .update(updates)
+        .eq("id", taskId)
+        .eq("user_id", activeUserId)
+        .select("*")
+        .single();
+      if (error) throw error;
+      if (activitySummaryUserIdRef.current === activeUserId) {
+        setTasks((currentTasks) => currentTasks.map((item) => (
+          item.id === taskId ? data : item
+        )));
+      }
+    } catch (error) {
+      logError("task-reminder-update", error);
+      if (activitySummaryUserIdRef.current === activeUserId) {
+        setTaskError("Unable to update this task reminder. Please try again.");
+      }
+    } finally {
+      if (activitySummaryUserIdRef.current === activeUserId) setTaskPending(taskId, false);
+    }
+  }
+
+  async function enablePushNotifications() {
+    if (!activeUserId || !supabase || pushPending) return;
+    setPushPending(true);
+    setPushError("");
+    setPushMessage("");
+
+    try {
+      if (
+        !("serviceWorker" in navigator) ||
+        !("PushManager" in window) ||
+        !("Notification" in window)
+      ) {
+        throw new Error("Push notifications are not supported by this browser.");
+      }
+      const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+      if (!vapidPublicKey) {
+        throw new Error("VITE_VAPID_PUBLIC_KEY is not configured for this build.");
+      }
+
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        throw new Error("Allow notifications in your browser to enable task reminders.");
+      }
+
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription()
+        ?? await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: base64UrlToUint8Array(vapidPublicKey),
+        });
+      const serialized = subscription.toJSON();
+      const p256dh = serialized.keys?.p256dh;
+      const auth = serialized.keys?.auth;
+      if (!serialized.endpoint || !p256dh || !auth) {
+        throw new Error("The browser returned an incomplete push subscription.");
+      }
+
+      const { error } = await supabase.from("push_subscriptions").upsert(
+        {
+          user_id: activeUserId,
+          endpoint: serialized.endpoint,
+          p256dh,
+          auth,
+        },
+        { onConflict: "endpoint" },
+      );
+      if (error) throw error;
+
+      setPushEnabled(true);
+      setPushMessage("Push notifications are enabled on this device.");
+    } catch (error) {
+      logError("push-subscription-enable", error);
+      setPushError(error.message || "Unable to enable push notifications.");
+    } finally {
+      setPushPending(false);
+    }
+  }
+
+  async function sendTestNotification() {
+    if (!activeUserId || !supabase || pushPending) return;
+    setPushPending(true);
+    setPushError("");
+    setPushMessage("");
+
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error("Sign in again to send a test notification.");
+
+      const { data, error } = await supabase.functions.invoke("send-push", {
+        body: {
+          title: "AWRA test notification",
+          body: "Push notifications are working on this device.",
+          url: "/",
+        },
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (error) throw error;
+      setPushMessage(
+        data?.sent > 0
+          ? "Test notification sent."
+          : "No active push subscriptions were found for this account.",
+      );
+    } catch (error) {
+      logError("push-test-send", error);
+      setPushError(error.message || "Unable to send a test notification.");
+    } finally {
+      setPushPending(false);
     }
   }
 
@@ -1845,13 +2069,26 @@ export default function App() {
                   tasks={tasks}
                   tasksLoading={tasksLoading}
                   taskTitle={taskTitle}
+                  taskDate={taskDate}
+                  taskTime={taskTime}
+                  taskReminderEnabled={taskReminderEnabled}
                   onTaskTitleChange={setTaskTitle}
+                  onTaskDateChange={setTaskDate}
+                  onTaskTimeChange={setTaskTime}
+                  onTaskReminderEnabledChange={setTaskReminderEnabled}
                   onAddTask={addTask}
                   taskSubmitting={taskSubmitting}
                   taskError={taskError}
                   pendingTaskIds={pendingTaskIds}
                   onToggleTask={toggleTaskCompletion}
                   onDeleteTask={deleteTask}
+                  onSaveTaskReminder={saveTaskReminder}
+                  pushEnabled={pushEnabled}
+                  pushPending={pushPending}
+                  pushError={pushError}
+                  pushMessage={pushMessage}
+                  onEnablePush={enablePushNotifications}
+                  onSendTestNotification={sendTestNotification}
                 />
               </>
             )}

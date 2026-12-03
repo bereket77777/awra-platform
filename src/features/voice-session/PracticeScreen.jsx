@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./PracticeScreen.css";
+import { utcScheduleToLocal } from "../../lib/taskSchedule.js";
 
 const TELEGRAM_GROUP_URL =
   import.meta.env.VITE_TELEGRAM_GROUP_URL || "https://t.me/tAwraGroup";
@@ -184,22 +185,89 @@ function ActivityView({ activitySummary, user, profile }) {
   );
 }
 
+function TaskReminderControls({ task, pending, onSave }) {
+  const initialSchedule = utcScheduleToLocal(task.task_date, task.scheduled_time);
+  const [localDate, setLocalDate] = useState(initialSchedule.date);
+  const [localTime, setLocalTime] = useState(initialSchedule.time);
+  const [reminderEnabled, setReminderEnabled] = useState(Boolean(task.reminder_enabled));
+
+  function submitSchedule(event) {
+    event.preventDefault();
+    onSave(task.id, { localDate, localTime, reminderEnabled });
+  }
+
+  return (
+    <form className="awra-task-reminder" onSubmit={submitSchedule}>
+      <label>
+        <span>Date</span>
+        <input
+          type="date"
+          value={localDate}
+          onChange={(event) => setLocalDate(event.target.value)}
+          disabled={pending}
+          required={reminderEnabled}
+        />
+      </label>
+      <label>
+        <span>Time</span>
+        <input
+          type="time"
+          value={localTime}
+          onChange={(event) => setLocalTime(event.target.value)}
+          disabled={pending}
+          required={reminderEnabled}
+        />
+      </label>
+      <label className="awra-task-reminder__toggle">
+        <input
+          type="checkbox"
+          checked={reminderEnabled}
+          onChange={(event) => setReminderEnabled(event.target.checked)}
+          disabled={pending}
+        />
+        Remind me
+      </label>
+      <button type="submit" disabled={pending}>
+        {pending ? "Saving…" : "Save reminder"}
+      </button>
+    </form>
+  );
+}
+
 function TasksView({
   tasks,
   tasksLoading,
   taskTitle,
+  taskDate,
+  taskTime,
+  taskReminderEnabled,
   onTaskTitleChange,
+  onTaskDateChange,
+  onTaskTimeChange,
+  onTaskReminderEnabledChange,
   onAddTask,
   taskSubmitting,
   taskError,
   pendingTaskIds,
   onToggleTask,
   onDeleteTask,
+  onSaveTaskReminder,
+  pushEnabled,
+  pushPending,
+  pushError,
+  pushMessage,
+  onEnablePush,
+  onSendTestNotification,
   user,
   profile,
 }) {
   const displayName = profile?.display_name || user?.user_metadata?.display_name || "student";
   const isSignedIn = Boolean(user?.id);
+  const pushSupported =
+    typeof window !== "undefined" &&
+    "Notification" in window &&
+    "PushManager" in window &&
+    "serviceWorker" in navigator;
   const completedCount = tasks.filter((task) => task.is_completed).length;
 
   return (
@@ -213,6 +281,41 @@ function TasksView({
           <p>{completedCount} / {tasks.length} completed</p>
         </div>
       </div>
+      <section className="awra-push-settings" aria-label="Push notifications">
+        <div>
+          <h3>Task reminders</h3>
+          <p>
+            {pushEnabled
+              ? "Push notifications are enabled on this device."
+              : "Enable push notifications to receive task reminders."}
+          </p>
+        </div>
+        <div className="awra-push-settings__actions">
+          {!pushEnabled && (
+            <button
+              type="button"
+              onClick={onEnablePush}
+              disabled={!isSignedIn || !pushSupported || pushPending}
+            >
+              {pushPending ? "Please wait…" : "Enable Push Notifications"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onSendTestNotification}
+            disabled={!isSignedIn || !pushEnabled || pushPending}
+          >
+            Send Test Notification
+          </button>
+        </div>
+        {!pushSupported && (
+          <p className="awra-inline-error" role="status">
+            Push notifications are not supported by this browser.
+          </p>
+        )}
+        {pushError && <p className="awra-inline-error" role="alert">{pushError}</p>}
+        {pushMessage && <p className="awra-push-settings__message" role="status">{pushMessage}</p>}
+      </section>
       <form className="awra-task-form" onSubmit={onAddTask}>
         <label className="sr-only" htmlFor="awra-task-title">New task</label>
         <input
@@ -224,6 +327,34 @@ function TasksView({
           onChange={(event) => onTaskTitleChange(event.target.value)}
           disabled={!isSignedIn || taskSubmitting}
         />
+        <label>
+          <span className="sr-only">Reminder date</span>
+          <input
+            type="date"
+            value={taskDate}
+            onChange={(event) => onTaskDateChange(event.target.value)}
+            disabled={!isSignedIn || taskSubmitting}
+          />
+        </label>
+        <label>
+          <span className="sr-only">Reminder time</span>
+          <input
+            type="time"
+            value={taskTime}
+            onChange={(event) => onTaskTimeChange(event.target.value)}
+            disabled={!isSignedIn || taskSubmitting}
+            required={taskReminderEnabled}
+          />
+        </label>
+        <label className="awra-task-form__reminder">
+          <input
+            type="checkbox"
+            checked={taskReminderEnabled}
+            onChange={(event) => onTaskReminderEnabledChange(event.target.checked)}
+            disabled={!isSignedIn || taskSubmitting}
+          />
+          Remind me
+        </label>
         <button type="submit" disabled={!isSignedIn || taskSubmitting || !taskTitle.trim()}>
           {taskSubmitting ? "Adding…" : "Add"}
         </button>
@@ -237,6 +368,7 @@ function TasksView({
       <ul className="awra-task-list">
         {tasks.map((task) => (
           <li className="awra-task-list__item" key={task.id}>
+          <div className="awra-task-list__main">
             <button
               type="button"
               className={`awra-task ${task.is_completed ? "is-complete" : ""}`}
@@ -261,6 +393,13 @@ function TasksView({
             >
               Delete
             </button>
+          </div>
+          <TaskReminderControls
+            key={`${task.id}:${task.task_date}:${task.scheduled_time}:${task.reminder_enabled}`}
+            task={task}
+            pending={pendingTaskIds.includes(task.id)}
+            onSave={onSaveTaskReminder}
+          />
           </li>
         ))}
       </ul>
@@ -286,13 +425,26 @@ export default function PracticeScreen({
   tasks = [],
   tasksLoading = false,
   taskTitle = "",
+  taskDate = "",
+  taskTime = "",
+  taskReminderEnabled = false,
   onTaskTitleChange,
+  onTaskDateChange,
+  onTaskTimeChange,
+  onTaskReminderEnabledChange,
   onAddTask,
   taskSubmitting = false,
   taskError = "",
   pendingTaskIds = [],
   onToggleTask,
   onDeleteTask,
+  onSaveTaskReminder,
+  pushEnabled = false,
+  pushPending = false,
+  pushError = "",
+  pushMessage = "",
+  onEnablePush,
+  onSendTestNotification,
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("practice");
@@ -424,13 +576,26 @@ export default function PracticeScreen({
             tasks={tasks}
             tasksLoading={tasksLoading}
             taskTitle={taskTitle}
+            taskDate={taskDate}
+            taskTime={taskTime}
+            taskReminderEnabled={taskReminderEnabled}
             onTaskTitleChange={onTaskTitleChange}
+            onTaskDateChange={onTaskDateChange}
+            onTaskTimeChange={onTaskTimeChange}
+            onTaskReminderEnabledChange={onTaskReminderEnabledChange}
             onAddTask={onAddTask}
             taskSubmitting={taskSubmitting}
             taskError={taskError}
             pendingTaskIds={pendingTaskIds}
             onToggleTask={onToggleTask}
             onDeleteTask={onDeleteTask}
+            onSaveTaskReminder={onSaveTaskReminder}
+            pushEnabled={pushEnabled}
+            pushPending={pushPending}
+            pushError={pushError}
+            pushMessage={pushMessage}
+            onEnablePush={onEnablePush}
+            onSendTestNotification={onSendTestNotification}
             user={user}
             profile={profile}
           />

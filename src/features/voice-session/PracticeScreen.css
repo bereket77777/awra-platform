@@ -683,15 +683,80 @@ button.awra-status-pill:hover {
   line-height: 1.45;
 }
 
-.awra-task-form {
+.awra-push-settings {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 13px;
+  border: 1px solid var(--awra-border);
+  border-radius: 10px;
+  background: #070707;
+}
+
+.awra-push-settings h3,
+.awra-push-settings p {
+  margin: 0;
+}
+
+.awra-push-settings h3 {
+  margin-bottom: 4px;
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.awra-push-settings p {
+  color: var(--awra-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.awra-push-settings .awra-inline-error {
+  color: #ffb4a8;
+}
+
+.awra-push-settings__actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.awra-push-settings__actions button,
+.awra-task-reminder button {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--awra-border-hover);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #000000;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.awra-push-settings__actions button:disabled,
+.awra-task-reminder button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.awra-push-settings__message {
+  color: #b7d9c1 !important;
+}
+
+.awra-task-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 14px;
 }
 
-.awra-task-form input {
+.awra-task-form > input[type="text"] {
+  grid-column: 1 / -1;
+}
+
+.awra-task-form input:not([type="checkbox"]),
+.awra-task-reminder input:not([type="checkbox"]) {
+  width: 100%;
   min-width: 0;
-  flex: 1;
   padding: 10px 11px;
   border: 1px solid var(--awra-border);
   border-radius: 9px;
@@ -705,13 +770,28 @@ button.awra-status-pill:hover {
   color: var(--awra-faint);
 }
 
-.awra-task-form input:focus {
+.awra-task-form input:focus,
+.awra-task-reminder input:focus {
   border-color: rgba(255, 255, 255, 0.65);
   outline: none;
 }
 
+.awra-task-form__reminder,
+.awra-task-reminder__toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--awra-muted);
+  font-size: 11px;
+}
+
+.awra-task-form__reminder input,
+.awra-task-reminder__toggle input {
+  accent-color: #ffffff;
+}
+
 .awra-task-form button {
-  min-width: 54px;
+  min-height: 38px;
   padding: 0 13px;
   border: 1px solid #ffffff;
   border-radius: 9px;
@@ -723,7 +803,8 @@ button.awra-status-pill:hover {
 
 .awra-task-form button:disabled,
 .awra-task:disabled,
-.awra-task__delete:disabled {
+.awra-task__delete:disabled,
+.awra-task-reminder button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -745,13 +826,39 @@ button.awra-status-pill:hover {
 
 .awra-task-list__item {
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+
+.awra-task-list__main {
+  display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.awra-task-list__item .awra-task {
+.awra-task-list__main .awra-task {
   min-width: 0;
   flex: 1;
+}
+
+.awra-task-reminder {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+
+.awra-task-reminder > label:not(.awra-task-reminder__toggle) {
+  display: grid;
+  gap: 4px;
+  color: var(--awra-faint);
+  font-size: 10px;
+}
+
+.awra-task-reminder button {
+  grid-column: 1 / -1;
 }
 
 .awra-task__delete {
@@ -820,6 +927,10 @@ button.awra-status-pill:hover {
   .awra-status-pill {
     gap: 4px;
     padding-inline: 7px;
+  }
+
+  .awra-push-settings__actions button {
+    flex: 1 1 100%;
   }
 
   .awra-topbar__utilities {
