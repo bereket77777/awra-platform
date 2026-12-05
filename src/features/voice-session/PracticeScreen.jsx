@@ -197,6 +197,7 @@ function TaskReminderControls({ task, pending, onSave }) {
   const [localDate, setLocalDate] = useState(initialSchedule.date);
   const [localTime, setLocalTime] = useState(initialSchedule.time);
   const [reminderEnabled, setReminderEnabled] = useState(Boolean(task.reminder_enabled));
+  const [now] = useState(() => new Date());
   const [expanded, setExpanded] = useState(false);
   const reminderDate = task.reminder_enabled && task.task_date && task.scheduled_time
     ? new Date(`${initialSchedule.date}T00:00:00`).toLocaleDateString(undefined, {
@@ -210,10 +211,10 @@ function TaskReminderControls({ task, pending, onSave }) {
   const reminderDateTime = task.reminder_enabled && initialSchedule.time
     ? new Date(`${initialSchedule.date}T${initialSchedule.time}`).getTime()
     : null;
-  const today = getLocalDateKey(new Date());
+  const today = getLocalDateKey(now);
   const reminderState = task.is_completed
     ? "completed"
-    : reminderDateTime !== null && reminderDateTime < Date.now()
+    : reminderDateTime !== null && reminderDateTime < now.getTime()
       ? "overdue"
       : reminderDateTime !== null && initialSchedule.date === today
         ? "due"
