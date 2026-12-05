@@ -309,6 +309,8 @@ export default function App() {
   const [pushPending, setPushPending] = useState(false);
   const [pushError, setPushError] = useState("");
   const [pushMessage, setPushMessage] = useState("");
+  const [notificationPromptUserId, setNotificationPromptUserId] = useState(null);
+  const [notificationPromptOpen, setNotificationPromptOpen] = useState(false);
   const [authMode, setAuthMode] = useState("signin"); // "signin" | "signup"
   const [showAuthScreen, setShowAuthScreen] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -338,6 +340,8 @@ export default function App() {
     setPushPending(false);
     setPushError("");
     setPushMessage("");
+    setNotificationPromptOpen(false);
+    setNotificationPromptUserId(null);
 
     if (!userId) {
       setProfile(null);
@@ -407,6 +411,19 @@ export default function App() {
     setActivityData(nextData);
     if (activeUserId) writeActivityData(activeUserId, nextData);
   }, [activeUserId]);
+
+  useEffect(() => {
+    if (!activeUserId || notificationPromptUserId !== activeUserId) return;
+
+    const storageKey = `awra_push_prompt_seen_${activeUserId}`;
+    try {
+      if (window.localStorage.getItem(storageKey)) return;
+      window.localStorage.setItem(storageKey, "true");
+    } catch (error) {
+      logError("push-prompt-storage", error);
+    }
+    setNotificationPromptOpen(true);
+  }, [activeUserId, notificationPromptUserId]);
 
   useEffect(() => {
     const storedActivity = activeUserId ? readActivityData(activeUserId) : EMPTY_ACTIVITY_DATA;
@@ -1176,6 +1193,9 @@ export default function App() {
           },
         });
         if (error) throw error;
+        if (data.session?.user?.id) {
+          setNotificationPromptUserId(data.session.user.id);
+        }
         if (data.user && !data.session) {
           setAuthError("Account created. Check your email to confirm, then sign in.");
           setAuthMode("signin");
@@ -2089,6 +2109,8 @@ export default function App() {
                   pushMessage={pushMessage}
                   onEnablePush={enablePushNotifications}
                   onSendTestNotification={sendTestNotification}
+                  notificationPromptOpen={notificationPromptOpen}
+                  onDismissNotificationPrompt={() => setNotificationPromptOpen(false)}
                 />
               </>
             )}

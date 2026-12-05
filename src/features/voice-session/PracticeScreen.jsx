@@ -5,6 +5,13 @@ import { utcScheduleToLocal } from "../../lib/taskSchedule.js";
 const TELEGRAM_GROUP_URL =
   import.meta.env.VITE_TELEGRAM_GROUP_URL || "https://t.me/tAwraGroup";
 
+function getLocalDateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function ProfileIcon() {
   return (
     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
@@ -190,6 +197,27 @@ function TaskReminderControls({ task, pending, onSave }) {
   const [localDate, setLocalDate] = useState(initialSchedule.date);
   const [localTime, setLocalTime] = useState(initialSchedule.time);
   const [reminderEnabled, setReminderEnabled] = useState(Boolean(task.reminder_enabled));
+  const [expanded, setExpanded] = useState(false);
+  const reminderDate = task.reminder_enabled && task.task_date && task.scheduled_time
+    ? new Date(`${initialSchedule.date}T00:00:00`).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+      })
+    : "";
+  const reminderLabel = task.reminder_enabled && reminderDate
+    ? `${reminderDate} · ${initialSchedule.time}`
+    : "Set reminder";
+  const reminderDateTime = task.reminder_enabled && initialSchedule.time
+    ? new Date(`${initialSchedule.date}T${initialSchedule.time}`).getTime()
+    : null;
+  const today = getLocalDateKey(new Date());
+  const reminderState = task.is_completed
+    ? "completed"
+    : reminderDateTime !== null && reminderDateTime < Date.now()
+      ? "overdue"
+      : reminderDateTime !== null && initialSchedule.date === today
+        ? "due"
+        : "active";
 
   function submitSchedule(event) {
     event.preventDefault();
@@ -197,40 +225,57 @@ function TaskReminderControls({ task, pending, onSave }) {
   }
 
   return (
-    <form className="awra-task-reminder" onSubmit={submitSchedule}>
-      <label>
-        <span>Date</span>
-        <input
-          type="date"
-          value={localDate}
-          onChange={(event) => setLocalDate(event.target.value)}
-          disabled={pending}
-          required={reminderEnabled}
-        />
-      </label>
-      <label>
-        <span>Time</span>
-        <input
-          type="time"
-          value={localTime}
-          onChange={(event) => setLocalTime(event.target.value)}
-          disabled={pending}
-          required={reminderEnabled}
-        />
-      </label>
-      <label className="awra-task-reminder__toggle">
-        <input
-          type="checkbox"
-          checked={reminderEnabled}
-          onChange={(event) => setReminderEnabled(event.target.checked)}
-          disabled={pending}
-        />
-        Remind me
-      </label>
-      <button type="submit" disabled={pending}>
-        {pending ? "Saving…" : "Save reminder"}
+    <div className="awra-task-reminder">
+      <button
+        type="button"
+        className={`awra-task-reminder__pill awra-task-reminder__pill--${reminderState}`}
+        onClick={() => setExpanded((open) => !open)}
+        aria-expanded={expanded}
+        aria-controls={`awra-task-reminder-${task.id}`}
+      >
+        {reminderLabel}
       </button>
-    </form>
+      {expanded && (
+        <form
+          id={`awra-task-reminder-${task.id}`}
+          className="awra-task-reminder__form"
+          onSubmit={submitSchedule}
+        >
+          <label>
+            <span>Date</span>
+            <input
+              type="date"
+              value={localDate}
+              onChange={(event) => setLocalDate(event.target.value)}
+              disabled={pending}
+              required={reminderEnabled}
+            />
+          </label>
+          <label>
+            <span>Time</span>
+            <input
+              type="time"
+              value={localTime}
+              onChange={(event) => setLocalTime(event.target.value)}
+              disabled={pending}
+              required={reminderEnabled}
+            />
+          </label>
+          <label className="awra-task-reminder__toggle">
+            <input
+              type="checkbox"
+              checked={reminderEnabled}
+              onChange={(event) => setReminderEnabled(event.target.checked)}
+              disabled={pending}
+            />
+            Remind me
+          </label>
+          <button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Save reminder"}
+          </button>
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -252,22 +297,11 @@ function TasksView({
   onToggleTask,
   onDeleteTask,
   onSaveTaskReminder,
-  pushEnabled,
-  pushPending,
-  pushError,
-  pushMessage,
-  onEnablePush,
-  onSendTestNotification,
   user,
   profile,
 }) {
   const displayName = profile?.display_name || user?.user_metadata?.display_name || "student";
   const isSignedIn = Boolean(user?.id);
-  const pushSupported =
-    typeof window !== "undefined" &&
-    "Notification" in window &&
-    "PushManager" in window &&
-    "serviceWorker" in navigator;
   const completedCount = tasks.filter((task) => task.is_completed).length;
 
   return (
@@ -281,41 +315,6 @@ function TasksView({
           <p>{completedCount} / {tasks.length} completed</p>
         </div>
       </div>
-      <section className="awra-push-settings" aria-label="Push notifications">
-        <div>
-          <h3>Task reminders</h3>
-          <p>
-            {pushEnabled
-              ? "Push notifications are enabled on this device."
-              : "Enable push notifications to receive task reminders."}
-          </p>
-        </div>
-        <div className="awra-push-settings__actions">
-          {!pushEnabled && (
-            <button
-              type="button"
-              onClick={onEnablePush}
-              disabled={!isSignedIn || !pushSupported || pushPending}
-            >
-              {pushPending ? "Please wait…" : "Enable Push Notifications"}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onSendTestNotification}
-            disabled={!isSignedIn || !pushEnabled || pushPending}
-          >
-            Send Test Notification
-          </button>
-        </div>
-        {!pushSupported && (
-          <p className="awra-inline-error" role="status">
-            Push notifications are not supported by this browser.
-          </p>
-        )}
-        {pushError && <p className="awra-inline-error" role="alert">{pushError}</p>}
-        {pushMessage && <p className="awra-push-settings__message" role="status">{pushMessage}</p>}
-      </section>
       <form className="awra-task-form" onSubmit={onAddTask}>
         <label className="sr-only" htmlFor="awra-task-title">New task</label>
         <input
@@ -368,38 +367,38 @@ function TasksView({
       <ul className="awra-task-list">
         {tasks.map((task) => (
           <li className="awra-task-list__item" key={task.id}>
-          <div className="awra-task-list__main">
-            <button
-              type="button"
-              className={`awra-task ${task.is_completed ? "is-complete" : ""}`}
-              onClick={() => onToggleTask?.(task.id)}
-              aria-pressed={task.is_completed}
-              disabled={pendingTaskIds.includes(task.id)}
-            >
-              <span className="awra-task__check" aria-hidden="true">
-                {task.is_completed ? "✓" : ""}
-              </span>
-              <span className="awra-task__copy">
-                <span>{task.title}</span>
-                {task.notes && <small>{task.notes}</small>}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="awra-task__delete"
-              onClick={() => onDeleteTask?.(task.id)}
-              disabled={pendingTaskIds.includes(task.id)}
-              aria-label={`Delete ${task.title}`}
-            >
-              Delete
-            </button>
-          </div>
-          <TaskReminderControls
-            key={`${task.id}:${task.task_date}:${task.scheduled_time}:${task.reminder_enabled}`}
-            task={task}
-            pending={pendingTaskIds.includes(task.id)}
-            onSave={onSaveTaskReminder}
-          />
+            <div className="awra-task-list__main">
+              <button
+                type="button"
+                className={`awra-task ${task.is_completed ? "is-complete" : ""}`}
+                onClick={() => onToggleTask?.(task.id)}
+                aria-pressed={task.is_completed}
+                disabled={pendingTaskIds.includes(task.id)}
+              >
+                <span className="awra-task__check" aria-hidden="true">
+                  {task.is_completed ? "✓" : ""}
+                </span>
+                <span className="awra-task__copy">
+                  <span>{task.title}</span>
+                  {task.notes && <small>{task.notes}</small>}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="awra-task__delete"
+                onClick={() => onDeleteTask?.(task.id)}
+                disabled={pendingTaskIds.includes(task.id)}
+                aria-label={`Delete ${task.title}`}
+              >
+                Delete
+              </button>
+            </div>
+            <TaskReminderControls
+              key={`${task.id}:${task.task_date}:${task.scheduled_time}:${task.reminder_enabled}`}
+              task={task}
+              pending={pendingTaskIds.includes(task.id)}
+              onSave={onSaveTaskReminder}
+            />
           </li>
         ))}
       </ul>
@@ -445,6 +444,8 @@ export default function PracticeScreen({
   pushMessage = "",
   onEnablePush,
   onSendTestNotification,
+  notificationPromptOpen = false,
+  onDismissNotificationPrompt,
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("practice");
@@ -590,12 +591,6 @@ export default function PracticeScreen({
             onToggleTask={onToggleTask}
             onDeleteTask={onDeleteTask}
             onSaveTaskReminder={onSaveTaskReminder}
-            pushEnabled={pushEnabled}
-            pushPending={pushPending}
-            pushError={pushError}
-            pushMessage={pushMessage}
-            onEnablePush={onEnablePush}
-            onSendTestNotification={onSendTestNotification}
             user={user}
             profile={profile}
           />
@@ -709,6 +704,36 @@ export default function PracticeScreen({
                 <strong>Join the AWRA community</strong>
                 <span>Awra / አውራ on Telegram</span>
               </a>
+              <section className="awra-push-settings" aria-label="Push notifications">
+                <div>
+                  <h3>Practice reminders</h3>
+                  <p>
+                    {pushEnabled
+                      ? "Notifications are enabled on this device."
+                      : "Get reminders for your speaking goals."}
+                  </p>
+                </div>
+                <div className="awra-push-settings__actions">
+                  {!pushEnabled && (
+                    <button
+                      type="button"
+                      onClick={onEnablePush}
+                      disabled={pushPending}
+                    >
+                      {pushPending ? "Please wait…" : "Enable Notifications"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onSendTestNotification}
+                    disabled={!pushEnabled || pushPending}
+                  >
+                    Send Test Notification
+                  </button>
+                </div>
+                {pushError && <p className="awra-inline-error" role="alert">{pushError}</p>}
+                {pushMessage && <p className="awra-push-settings__message" role="status">{pushMessage}</p>}
+              </section>
               <button
                 type="button"
                 className="awra-popover__signout"
@@ -720,6 +745,41 @@ export default function PracticeScreen({
           )}
         </div>
       </nav>
+      {notificationPromptOpen && (
+        <div className="awra-push-prompt" role="presentation">
+          <section
+            className="awra-push-prompt__dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="awra-push-prompt-title"
+            aria-describedby="awra-push-prompt-description"
+          >
+            <h2 id="awra-push-prompt-title">Keep your practice on track</h2>
+            <p id="awra-push-prompt-description">
+              Allow notifications for gentle reminders about your speaking goals.
+            </p>
+            <div className="awra-push-prompt__actions">
+              <button
+                type="button"
+                className="awra-push-prompt__allow"
+                onClick={() => {
+                  onEnablePush?.();
+                  onDismissNotificationPrompt?.();
+                }}
+              >
+                Allow Notifications
+              </button>
+              <button
+                type="button"
+                className="awra-push-prompt__dismiss"
+                onClick={onDismissNotificationPrompt}
+              >
+                Not now
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
