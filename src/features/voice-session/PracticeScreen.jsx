@@ -2,9 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import "./PracticeScreen.css";
 import { utcScheduleToLocal } from "../../lib/taskSchedule.js";
 
-const TELEGRAM_GROUP_URL =
-  import.meta.env.VITE_TELEGRAM_GROUP_URL || "https://t.me/tAwraGroup";
-
 function getLocalDateKey(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -696,15 +693,6 @@ export default function PracticeScreen({
                 <p className="awra-popover__badge">{vip ? "VIP" : badge}</p>
               )}
               */}
-              <a
-                className="awra-popover__community"
-                href={TELEGRAM_GROUP_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <strong>Join the AWRA community</strong>
-                <span>Awra / አውራ on Telegram</span>
-              </a>
               <section className="awra-push-settings" aria-label="Push notifications">
                 <div>
                   <h3>Practice reminders</h3>
