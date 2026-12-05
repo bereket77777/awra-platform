@@ -764,23 +764,28 @@ export default function App() {
           userVisibleOnly: true,
           applicationServerKey: base64UrlToUint8Array(vapidPublicKey),
         });
-      const serialized = subscription.toJSON();
-      const p256dh = serialized.keys?.p256dh;
-      const auth = serialized.keys?.auth;
-      if (!serialized.endpoint || !p256dh || !auth) {
-        throw new Error("The browser returned an incomplete push subscription.");
+      const subscriptionKeys = subscription.toJSON().keys;
+      const p_endpoint = subscription.endpoint;
+      const p_p256dh = subscriptionKeys?.p256dh ?? null;
+      const p_auth = subscriptionKeys?.auth ?? null;
+      if (!p_endpoint) {
+        throw new Error("The browser returned a push subscription without an endpoint.");
       }
 
-      const { error } = await supabase.from("push_subscriptions").upsert(
-        {
-          user_id: activeUserId,
-          endpoint: serialized.endpoint,
-          p256dh,
-          auth,
-        },
-        { onConflict: "endpoint" },
-      );
-      if (error) throw error;
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (sessionData.session?.user?.id !== activeUserId) {
+        throw new Error("Sign in again before saving your notification settings.");
+      }
+
+      const { error } = await supabase.rpc("upsert_push_subscription", {
+        p_endpoint,
+        p_p256dh,
+        p_auth,
+      });
+      if (error) {
+        throw new Error(`Unable to save your push subscription: ${error.message}`);
+      }
 
       setPushEnabled(true);
       setPushMessage("Push notifications are enabled on this device.");
