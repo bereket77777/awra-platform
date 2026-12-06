@@ -1845,7 +1845,9 @@ export default function App() {
     <div className={isWelcomeScreen ? "" : `mx-auto flex min-h-dvh max-w-md flex-col bg-black px-5 text-white ${isIdleDashboard ? "pt-6" : "py-6"}`}>
       {!isIdleDashboard && !isWelcomeScreen && (
         <header className="flex items-center justify-between border-b border-white/15 pb-4">
-          <h1 className="text-xl font-semibold tracking-wide">AWRA</h1>
+          <h1 className="flex items-center">
+            <img className="h-10 w-10" src="/logo.png" alt="AWRA" />
+          </h1>
           {!user && showAuthScreen && (
             <button
               type="button"

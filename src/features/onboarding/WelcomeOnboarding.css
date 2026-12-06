@@ -25,15 +25,18 @@
 }
 
 .onboarding-wordmark {
-  color: #ffffff;
-  font-size: 19px;
-  font-weight: 850;
-  letter-spacing: .12em;
-  text-decoration: none;
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
 }
 
-.onboarding-wordmark span {
-  color: #ffffff;
+.onboarding-wordmark img {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .onboarding-signin {
@@ -307,7 +310,7 @@
 .final-create:hover { transform: translateY(-1px); background: rgba(255, 255, 255, 0.85); }
 
 .onboarding-final { display: grid; flex: 1; align-content: center; justify-items: center; gap: 18px; padding: 24px 0 48px; }
-.final-card { width: min(100%, 495px); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: var(--awra-card-radius); background: #070707; padding: clamp(28px, 6vw, 48px); text-align: center; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65); }
+.final-card { width: min(100%, 495px); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: var(--awra-card-radius); background: #000000; padding: clamp(28px, 6vw, 48px); text-align: center; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65); }
 .final-brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 21px; }
 .final-brand img { width: 68px; height: 68px; border-radius: var(--awra-card-radius); object-fit: cover; }
 .final-kicker { color: #a3a3a3; font-size: 9px; font-weight: 800; letter-spacing: .16em; }

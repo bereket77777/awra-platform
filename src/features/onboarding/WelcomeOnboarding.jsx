@@ -211,7 +211,9 @@ export default function WelcomeOnboarding({ onSignIn, onCreateAccount }) {
   return (
     <div className="awra-onboarding" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
       <header className="onboarding-nav">
-        <a className="onboarding-wordmark" href="/" aria-label="AWRA home">AWRA<span>.</span></a>
+        <a className="onboarding-wordmark" href="/" aria-label="AWRA home">
+          <img src="/logo.png" alt="" />
+        </a>
         {!isFinalSlide && <button type="button" className="onboarding-signin" onClick={onSignIn}>Sign in <ArrowIcon direction="next" /></button>}
       </header>
 
