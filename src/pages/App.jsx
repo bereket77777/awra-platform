@@ -68,6 +68,7 @@ const VALID_VIP_IDS = new Set(
 // STUN alone cannot traverse symmetric NAT / many campus firewalls, which is
 // exactly the network environment your target users are on.
 const turnUrl = import.meta.env.VITE_TURN_URL;
+const turnTlsUrl = import.meta.env.VITE_TURN_TLS_URL;
 const turnUsername = import.meta.env.VITE_TURN_USERNAME;
 const turnCredential = import.meta.env.VITE_TURN_CREDENTIAL;
 
@@ -75,8 +76,11 @@ const iceServers = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
 ];
-if (turnUrl && turnUsername && turnCredential) {
-  iceServers.push({ urls: turnUrl, username: turnUsername, credential: turnCredential });
+const turnUrls = [turnUrl, turnTlsUrl]
+  .filter(Boolean)
+  .flatMap((url) => url.split(",").map((entry) => entry.trim()).filter(Boolean));
+if (turnUrls.length && turnUsername && turnCredential) {
+  iceServers.push({ urls: turnUrls, username: turnUsername, credential: turnCredential });
 }
 
 const rtcConfiguration = { iceServers, iceCandidatePoolSize: 4 };
@@ -84,6 +88,8 @@ const rtcConfiguration = { iceServers, iceCandidatePoolSize: 4 };
 const MATCH_PROPOSAL_TIMEOUT_MS = 4000;
 const SEARCH_TIMEOUT_MS = 45000;
 const ICE_DISCONNECT_GRACE_MS = 2500;
+const ICE_CONNECT_TIMEOUT_MS = 20000;
+const ICE_RESTART_TIMEOUT_MS = 12000;
 const PARTNER_JOIN_TIMEOUT_MS = 10000;
 const AUTH_SESSION_TIMEOUT_MS = 10000;
 
@@ -305,10 +311,8 @@ export default function App() {
   const [taskSubmitting, setTaskSubmitting] = useState(false);
   const [taskError, setTaskError] = useState("");
   const [pendingTaskIds, setPendingTaskIds] = useState([]);
-  const [pushEnabled, setPushEnabled] = useState(false);
   const [pushPending, setPushPending] = useState(false);
   const [pushError, setPushError] = useState("");
-  const [pushMessage, setPushMessage] = useState("");
   const [notificationPromptUserId, setNotificationPromptUserId] = useState(null);
   const [authMode, setAuthMode] = useState("signin"); // "signin" | "signup"
   const [showAuthScreen, setShowAuthScreen] = useState(false);
@@ -335,10 +339,8 @@ export default function App() {
     setTaskReminderEnabled(false);
     setTaskSubmitting(false);
     setPendingTaskIds([]);
-    setPushEnabled(false);
     setPushPending(false);
     setPushError("");
-    setPushMessage("");
     if (!userId) setNotificationPromptUserId(null);
 
     if (!userId) {
@@ -391,6 +393,7 @@ export default function App() {
   const [currentTopic, setCurrentTopic] = useState(speakingTopics[0]);
   const [muted, setMuted] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const audioRef = useRef(null);
   const sessionRef = useRef(null);
   const activeSessionIdRef = useRef(null);
@@ -403,6 +406,22 @@ export default function App() {
   const activeProfileError = profileUserId === activeUserId ? profileError : "";
   const [activityData, setActivityData] = useState(EMPTY_ACTIVITY_DATA);
   const activityDataRef = useRef(activityData);
+
+  useEffect(() => {
+    if (!activeUserId || typeof Notification === "undefined" || Notification.permission !== "default") {
+      setNotificationPromptUserId(null);
+      return;
+    }
+
+    const storageKey = `awra_push_prompt_seen_${activeUserId}`;
+    let promptDismissed = false;
+    try {
+      promptDismissed = window.localStorage.getItem(storageKey) === "true";
+    } catch (error) {
+      logError("push-prompt-storage-read", error);
+    }
+    setNotificationPromptUserId(promptDismissed ? null : activeUserId);
+  }, [activeUserId]);
 
   const updateActivityData = useCallback((nextData) => {
     activityDataRef.current = nextData;
@@ -738,7 +757,6 @@ export default function App() {
     if (!activeUserId || !supabase || pushPending) return;
     setPushPending(true);
     setPushError("");
-    setPushMessage("");
 
     try {
       if (
@@ -753,9 +771,8 @@ export default function App() {
         throw new Error("VITE_VAPID_PUBLIC_KEY is not configured for this build.");
       }
 
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        throw new Error("Allow notifications in your browser to enable task reminders.");
+      if (Notification.permission !== "granted") {
+        throw new Error("Browser notification permission has not been granted.");
       }
 
       const registration = await navigator.serviceWorker.ready;
@@ -787,8 +804,6 @@ export default function App() {
         throw new Error(`Unable to save your push subscription: ${error.message}`);
       }
 
-      setPushEnabled(true);
-      setPushMessage("Push notifications are enabled on this device.");
     } catch (error) {
       logError("push-subscription-enable", error);
       setPushError(error.message || "Unable to enable push notifications.");
@@ -797,38 +812,20 @@ export default function App() {
     }
   }
 
-  async function sendTestNotification() {
-    if (!activeUserId || !supabase || pushPending) return;
-    setPushPending(true);
-    setPushError("");
-    setPushMessage("");
-
-    try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
-      const accessToken = sessionData.session?.access_token;
-      if (!accessToken) throw new Error("Sign in again to send a test notification.");
-
-      const { data, error } = await supabase.functions.invoke("send-push", {
-        body: {
-          title: "AWRA test notification",
-          body: "Push notifications are working on this device.",
-          url: "/",
-        },
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      if (error) throw error;
-      setPushMessage(
-        data?.sent > 0
-          ? "Test notification sent."
-          : "No active push subscriptions were found for this account.",
-      );
-    } catch (error) {
-      logError("push-test-send", error);
-      setPushError(error.message || "Unable to send a test notification.");
-    } finally {
-      setPushPending(false);
+  function dismissNotificationPrompt() {
+    if (activeUserId) {
+      try {
+        window.localStorage.setItem(`awra_push_prompt_seen_${activeUserId}`, "true");
+      } catch (error) {
+        logError("push-prompt-storage-write", error);
+      }
     }
+    setNotificationPromptUserId(null);
+  }
+
+  function handleNotificationPermissionError(error) {
+    logError("push-permission-request", error);
+    setPushError(error?.message || "Unable to request notification permission.");
   }
 
   function setTaskPending(taskId, pending) {
@@ -1121,6 +1118,7 @@ export default function App() {
     setCallState("idle");
     setRemainingSeconds(600);
     setMuted(false);
+    setAudioPlaybackBlocked(false);
     setErrorMessage(message);
   }, [finalizeSession, updateActivityData]);
 
@@ -1183,18 +1181,6 @@ export default function App() {
           },
         });
         if (error) throw error;
-        if (data.session?.user?.id) {
-          const createdUserId = data.session.user.id;
-          const storageKey = `awra_push_prompt_seen_${createdUserId}`;
-          let shouldPrompt = true;
-          try {
-            if (window.localStorage.getItem(storageKey)) shouldPrompt = false;
-            else window.localStorage.setItem(storageKey, "true");
-          } catch (storageError) {
-            logError("push-prompt-storage", storageError);
-          }
-          if (shouldPrompt) setNotificationPromptUserId(createdUserId);
-        }
         if (data.user && !data.session) {
           setAuthError("Account created. Check your email to confirm, then sign in.");
           setAuthMode("signin");
@@ -1347,12 +1333,33 @@ export default function App() {
         peerConnection.addTrack(track, session.localStream);
       });
 
+      function markPracticeConnected() {
+        if (
+          session.disposed ||
+          session.practiceStartedAt ||
+          !session.partnerSeen ||
+          peerConnection.connectionState !== "connected"
+        ) return;
+
+        clearSessionTimeout(session, "iceConnect");
+        clearSessionTimeout(session, "iceRestart");
+        setCurrentTopic(session.currentTopic);
+        setRemainingSeconds(600);
+        session.practiceStartedAt = Date.now();
+        session.activityRecordedSeconds = 0;
+        setCallState("connected");
+        void startSpeakingSession(session);
+      }
+
       peerConnection.ontrack = (event) => {
         if (!audioRef.current) return;
         audioRef.current.srcObject = event.streams[0] ?? new MediaStream([event.track]);
-        void audioRef.current.play().catch((error) => {
-          logError("remote-audio-play", error);
-        });
+        void audioRef.current.play()
+          .then(() => setAudioPlaybackBlocked(false))
+          .catch((error) => {
+            logError("remote-audio-play", error);
+            setAudioPlaybackBlocked(true);
+          });
       };
       peerConnection.onicecandidate = (event) => {
         if (!event.candidate || session.disposed) return;
@@ -1388,8 +1395,8 @@ export default function App() {
         const state = peerConnection.connectionState;
         if (session.disposed) return;
 
-        if (state === "connected" && session.partnerSeen) {
-          void startSpeakingSession(session);
+        if (state === "connected") {
+          markPracticeConnected();
         }
 
         if (state === "disconnected") {
@@ -1398,6 +1405,14 @@ export default function App() {
             if (peerConnection.connectionState === "disconnected") {
               try {
                 peerConnection.restartIce();
+                setSessionTimeout(session, "iceRestart", () => {
+                  if (
+                    !session.disposed &&
+                    peerConnection.connectionState !== "connected"
+                  ) {
+                    failSession(session, "The voice connection was lost. Please try again.");
+                  }
+                }, ICE_RESTART_TIMEOUT_MS);
               } catch (error) {
                 logError("ice-restart", error);
                 failSession(session, "The voice connection was lost. Please try again.");
@@ -1408,6 +1423,7 @@ export default function App() {
         }
 
         clearSessionTimeout(session, "iceDisconnect");
+        if (state === "connected") clearSessionTimeout(session, "iceRestart");
 
         if (state === "failed" || state === "closed") {
           failSession(session, "The voice connection failed. Please try again.");
@@ -1536,13 +1552,20 @@ export default function App() {
           if (!session.partnerSeen) {
             session.partnerSeen = true;
             clearSessionTimeout(session, "partnerJoin");
-            setCurrentTopic(session.currentTopic);
-            setRemainingSeconds(600);
-            session.practiceStartedAt = Date.now();
-            session.activityRecordedSeconds = 0;
-            setCallState("connected");
             if (peerConnection.connectionState === "connected") {
-              void startSpeakingSession(session);
+              markPracticeConnected();
+            } else {
+              setSessionTimeout(session, "iceConnect", () => {
+                if (
+                  !session.disposed &&
+                  peerConnection.connectionState !== "connected"
+                ) {
+                  failSession(
+                    session,
+                    "Couldn't establish the voice connection. Check your network and try again.",
+                  );
+                }
+              }, ICE_CONNECT_TIMEOUT_MS);
             }
           }
 
@@ -1612,6 +1635,17 @@ export default function App() {
               ? "No microphone was found. Connect a microphone and try again."
               : "Couldn't connect to the voice room. Please try again.";
       failSession(session, message);
+    }
+  }
+
+  async function enableRemoteAudio() {
+    if (!audioRef.current?.srcObject) return;
+    try {
+      await audioRef.current.play();
+      setAudioPlaybackBlocked(false);
+    } catch (error) {
+      logError("remote-audio-play", error);
+      setAudioPlaybackBlocked(true);
     }
   }
 
@@ -2102,14 +2136,12 @@ export default function App() {
                   onToggleTask={toggleTaskCompletion}
                   onDeleteTask={deleteTask}
                   onSaveTaskReminder={saveTaskReminder}
-                  pushEnabled={pushEnabled}
                   pushPending={pushPending}
                   pushError={pushError}
-                  pushMessage={pushMessage}
                   onEnablePush={enablePushNotifications}
-                  onSendTestNotification={sendTestNotification}
                   notificationPromptOpen={notificationPromptUserId === activeUserId}
-                  onDismissNotificationPrompt={() => setNotificationPromptUserId(null)}
+                  onDismissNotificationPrompt={dismissNotificationPrompt}
+                  onNotificationPermissionError={handleNotificationPermissionError}
                 />
               </>
             )}
@@ -2153,6 +2185,12 @@ export default function App() {
                   <p className="text-sm text-white/70">You are connected with a speaking partner.</p>
                   <p className="text-4xl font-semibold tabular-nums" role="timer">{formattedTime}</p>
                 </div>
+                {audioPlaybackBlocked && (
+                  <div className="space-y-2" role="status">
+                    <p>Your browser blocked partner audio. Tap below to enable sound.</p>
+                    <AwraButton onClick={enableRemoteAudio}>Enable audio</AwraButton>
+                  </div>
+                )}
                 <div className="rounded-md border border-white/25 p-5">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-white/60">Speaking topic</p>
                   <p className="text-xl leading-relaxed text-white">{currentTopic}</p>

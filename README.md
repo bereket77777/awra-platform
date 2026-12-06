@@ -30,10 +30,11 @@ The project builds to `dist/` with `npm run build`. Vercel serves the static bui
    | `VITE_SUPABASE_URL` | Supabase project URL |
    | `VITE_SUPABASE_ANON_KEY` | Supabase publishable/anon key |
    | `VITE_TURN_URL` | TURN server URL, e.g. `turn:...` or `turns:...` |
+   | `VITE_TURN_TLS_URL` | Optional comma-separated TLS/TCP TURN URL(s), including a provider's `turns:...:443?transport=tcp` endpoint |
    | `VITE_TURN_USERNAME` | TURN username |
    | `VITE_TURN_CREDENTIAL` | TURN credential |
 
-   Supabase variables are required for sign-in, matchmaking, and call signaling. TURN variables are optional for compiling, but a working TURN service is strongly recommended for calls across restrictive mobile/campus networks. Use client-safe, preferably short-lived TURN credentials: all `VITE_*` values are included in browser code. Never put a Supabase service-role key or other server-only secret in a `VITE_*` variable.
+   Supabase variables are required for sign-in, matchmaking, and call signaling. TURN variables are optional for compiling, but a working TURN service is strongly recommended for calls across restrictive mobile/campus networks. Configure a provider-issued TLS/TCP endpoint on port 443 in `VITE_TURN_TLS_URL` as a fallback alongside the standard STUN and TURN URLs. Use client-safe, preferably short-lived TURN credentials: all `VITE_*` values are included in browser code. Never put a Supabase service-role key or other server-only secret in a `VITE_*` variable.
 4. Click **Deploy**. Every push to the connected branch will build and deploy automatically; redeploy after changing environment variables.
 5. In Supabase **Authentication → URL Configuration**, set the Site URL to the production origin and add the Vercel production URL (and any custom domain) to the allowed redirect URLs.
 6. Open the deployed HTTPS URL on a phone, grant microphone access, and install AWRA from the browser's install/add-to-home-screen action. Check the browser's application/storage tools for the manifest and active service worker if troubleshooting.

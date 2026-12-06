@@ -66,14 +66,6 @@ function TrophyIcon() {
   );
 }
 
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
-      <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 function AwraBigLogo() {
   return (
     <svg className="awra-big-logo" viewBox="0 0 320 120" fill="none" aria-hidden="true">
@@ -436,14 +428,12 @@ export default function PracticeScreen({
   onToggleTask,
   onDeleteTask,
   onSaveTaskReminder,
-  pushEnabled = false,
   pushPending = false,
   pushError = "",
-  pushMessage = "",
   onEnablePush,
-  onSendTestNotification,
   notificationPromptOpen = false,
   onDismissNotificationPrompt,
+  onNotificationPermissionError,
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("practice");
@@ -451,6 +441,17 @@ export default function PracticeScreen({
   const profileRef = useRef(null);
   const accountName = profile?.display_name || displayName;
   const rankTier = activitySummary?.streak?.rank_tier ?? profile?.rank_tier ?? "—";
+
+  async function handleAllowNotifications() {
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission === "granted") await onEnablePush?.();
+    } catch (error) {
+      onNotificationPermissionError?.(error);
+    } finally {
+      onDismissNotificationPrompt?.();
+    }
+  }
 
   useEffect(() => {
     function handlePointerDown(event) {
@@ -507,6 +508,34 @@ export default function PracticeScreen({
       </header>
 
       <main className="awra-practice">
+        {notificationPromptOpen && (
+          <section className="awra-notification-welcome" aria-labelledby="awra-notification-welcome-title">
+            <div className="awra-notification-welcome__copy">
+              <h2 id="awra-notification-welcome-title">Stay on track with AWRA</h2>
+              <p>
+                Allow notifications for a reminder at your scheduled daily practice goal time.
+              </p>
+            </div>
+            <div className="awra-notification-welcome__actions">
+              <button
+                type="button"
+                className="awra-notification-welcome__allow"
+                onClick={handleAllowNotifications}
+                disabled={pushPending}
+              >
+                {pushPending ? "Setting up…" : "Allow notifications"}
+              </button>
+              <button
+                type="button"
+                className="awra-notification-welcome__dismiss"
+                onClick={onDismissNotificationPrompt}
+              >
+                Not now
+              </button>
+            </div>
+          </section>
+        )}
+        {pushError && <p className="awra-inline-error" role="alert">{pushError}</p>}
         {notificationsOpen ? (
           <section className="awra-content-view awra-notification-view" aria-label="Notifications">
             <div className="awra-content-view__heading">
@@ -679,50 +708,12 @@ export default function PracticeScreen({
               <div className="awra-popover__identity">
                 <span className="awra-profile__icon awra-profile__icon--large"><ProfileIcon /></span>
                 <span className="awra-popover__name">{accountName}</span>
-                <button
-                  type="button"
-                  className="awra-popover__close"
-                  onClick={() => setProfileOpen(false)}
-                  aria-label="Close account menu"
-                >
-                  <CloseIcon />
-                </button>
               </div>
               {/* TODO: Re-enable guest flow: restore VIP and position badges in the profile popover.
               {(badge || vip) && (
                 <p className="awra-popover__badge">{vip ? "VIP" : badge}</p>
               )}
               */}
-              <section className="awra-push-settings" aria-label="Push notifications">
-                <div>
-                  <h3>Practice reminders</h3>
-                  <p>
-                    {pushEnabled
-                      ? "Notifications are enabled on this device."
-                      : "Get reminders for your speaking goals."}
-                  </p>
-                </div>
-                <div className="awra-push-settings__actions">
-                  {!pushEnabled && (
-                    <button
-                      type="button"
-                      onClick={onEnablePush}
-                      disabled={pushPending}
-                    >
-                      {pushPending ? "Please wait…" : "Enable Notifications"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onSendTestNotification}
-                    disabled={!pushEnabled || pushPending}
-                  >
-                    Send Test Notification
-                  </button>
-                </div>
-                {pushError && <p className="awra-inline-error" role="alert">{pushError}</p>}
-                {pushMessage && <p className="awra-push-settings__message" role="status">{pushMessage}</p>}
-              </section>
               <button
                 type="button"
                 className="awra-popover__signout"
@@ -734,41 +725,6 @@ export default function PracticeScreen({
           )}
         </div>
       </nav>
-      {notificationPromptOpen && (
-        <div className="awra-push-prompt" role="presentation">
-          <section
-            className="awra-push-prompt__dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="awra-push-prompt-title"
-            aria-describedby="awra-push-prompt-description"
-          >
-            <h2 id="awra-push-prompt-title">Keep your practice on track</h2>
-            <p id="awra-push-prompt-description">
-              Allow notifications for gentle reminders about your speaking goals.
-            </p>
-            <div className="awra-push-prompt__actions">
-              <button
-                type="button"
-                className="awra-push-prompt__allow"
-                onClick={() => {
-                  onEnablePush?.();
-                  onDismissNotificationPrompt?.();
-                }}
-              >
-                Allow Notifications
-              </button>
-              <button
-                type="button"
-                className="awra-push-prompt__dismiss"
-                onClick={onDismissNotificationPrompt}
-              >
-                Not now
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
     </div>
   );
 }
