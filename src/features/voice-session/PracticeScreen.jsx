@@ -67,7 +67,29 @@ function TrophyIcon() {
 }
 
 function AwraBigLogo() {
-  return <img className="awra-big-logo" src="/logo.png" alt="AWRA symbol" />;
+  return (
+    <svg
+      className="awra-big-logo"
+      viewBox="0 0 280 88"
+      role="img"
+      aria-label="AWRA"
+    >
+      <path d="M4 23 8 8l9 9 8-15 9 15 9-9 4 15-3 5H7l-3-5Z" fill="currentColor" />
+      <g transform="skewX(-8)">
+        <text
+          x="27"
+          y="69"
+          fill="currentColor"
+          fontFamily="Arial, Helvetica, sans-serif"
+          fontSize="62"
+          fontWeight="900"
+          letterSpacing="1"
+        >
+          AWRA
+        </text>
+      </g>
+    </svg>
+  );
 }
 
 function getEmptyActivityWeek() {
@@ -418,7 +440,7 @@ export default function PracticeScreen({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const profileRef = useRef(null);
   const accountName = profile?.display_name || displayName;
-  const rankTier = activitySummary?.streak?.rank_tier ?? profile?.rank_tier ?? "—";
+  const rankTier = activitySummary?.streak?.rank_tier ?? profile?.rank_tier ?? "Starter";
 
   async function handleAllowNotifications() {
     try {
@@ -457,7 +479,7 @@ export default function PracticeScreen({
     <div className="awra-screen">
       <header className="awra-topbar">
         <h1 className="awra-brand">
-          <img src="/logo.png" alt="AWRA" />
+          AWRA
         </h1>
         <div className="awra-topbar__utilities">
           {/* TODO: Re-enable guest flow: restore VIP and position badges in the dashboard header.

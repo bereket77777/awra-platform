@@ -591,6 +591,9 @@ export default function App() {
       !("serviceWorker" in navigator) ||
       !("PushManager" in window)
     ) {
+      if (activeUserId && supabase) {
+        console.warn("Push notification status is unavailable in this browser.");
+      }
       return undefined;
     }
 
@@ -612,10 +615,7 @@ export default function App() {
         if (error) throw error;
         if (!cancelled) setPushEnabled(Boolean(data));
       } catch (error) {
-        if (!cancelled) {
-          logError("push-subscription-status", error);
-          setPushError("Unable to check push notification status.");
-        }
+        if (!cancelled) console.warn("Unable to check push notification status.", error);
       }
     }
 
@@ -1846,7 +1846,7 @@ export default function App() {
       {!isIdleDashboard && !isWelcomeScreen && (
         <header className="flex items-center justify-between border-b border-white/15 pb-4">
           <h1 className="flex items-center">
-            <img className="h-10 w-10" src="/logo.png" alt="AWRA" />
+            <span className="text-lg font-extrabold tracking-[0.14em]">AWRA</span>
           </h1>
           {!user && showAuthScreen && (
             <button

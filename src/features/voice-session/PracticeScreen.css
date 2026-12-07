@@ -51,14 +51,8 @@
   margin: 0;
   color: #ffffff;
   font-size: 18px;
-  font-weight: 650;
-  letter-spacing: 0.035em;
-}
-
-.awra-brand img {
-  display: block;
-  width: 34px;
-  height: 34px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
 }
 
 .awra-topbar__utilities {
@@ -230,13 +224,14 @@ button.awra-status-pill:hover {
 
 .awra-big-logo {
   display: block;
-  width: min(100%, 220px);
-  max-width: 220px;
+  width: min(100%, 280px);
+  max-width: 280px;
   height: auto;
   flex: 0 0 auto;
   align-self: center;
   box-sizing: border-box;
   background: #000000;
+  color: #ffffff;
 }
 
 .awra-practice__heading {
