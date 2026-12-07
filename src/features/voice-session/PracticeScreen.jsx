@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./PracticeScreen.css";
+import awra3dHero from "../../assets/awra-3d-hero.png";
 import { utcScheduleToLocal } from "../../lib/taskSchedule.js";
 
 function getLocalDateKey(date) {
@@ -68,68 +69,11 @@ function TrophyIcon() {
 
 function AwraBigLogo() {
   return (
-    <svg
+    <img
       className="awra-big-logo"
-      viewBox="-14 -14 514 183"
-      role="img"
-      aria-label="AWRA"
-    >
-      <defs>
-        <linearGradient id="awra-hero-face-gradient" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="58%" stopColor="#f4f4f4" />
-          <stop offset="100%" stopColor="#d8d8d8" />
-        </linearGradient>
-        <linearGradient id="awra-hero-extrusion-gradient" x1="1" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#f1f1f1" />
-          <stop offset="16%" stopColor="#c5c5c5" />
-          <stop offset="38%" stopColor="#858585" />
-          <stop offset="68%" stopColor="#4a4a4a" />
-          <stop offset="100%" stopColor="#202020" />
-        </linearGradient>
-        <g id="awra-hero-wordmark-shape">
-          <path
-            d="M0 151 62 39 124 151Z M44 124 62 78 80 124Z"
-            fillRule="evenodd"
-          />
-          <path d="M128 42H155L169 105 185 42H214L229 105 244 42H270L246 151H220L199 103 179 151H151Z" />
-          <path
-            d="M272 39h49c31 0 48 16 48 44 0 20-10 34-28 40l42 28h-44l-31-27h-4v27h-32V39Zm34 29v30h15c12 0 18-5 18-15s-6-15-18-15h-15Z"
-            fillRule="evenodd"
-          />
-          <path
-            d="M376 151 438 39 500 151Z M420 124 438 78 456 124Z"
-            fillRule="evenodd"
-          />
-          <path d="M14 42 21 0 40 22 57 -12 74 22 94 0 102 42 96 49H20Z" />
-        </g>
-        <mask
-          id="awra-hero-extrusion-mask"
-          x="-14"
-          y="-14"
-          width="514"
-          height="183"
-          maskUnits="userSpaceOnUse"
-        >
-          <rect x="-14" y="-14" width="514" height="183" fill="#000000" />
-          <use
-            href="#awra-hero-wordmark-shape"
-            fill="#ffffff"
-            transform="translate(-28 18)"
-          />
-          <use href="#awra-hero-wordmark-shape" fill="#000000" />
-        </mask>
-      </defs>
-      <rect
-        x="-14"
-        y="-14"
-        width="514"
-        height="183"
-        fill="url(#awra-hero-extrusion-gradient)"
-        mask="url(#awra-hero-extrusion-mask)"
-      />
-      <use href="#awra-hero-wordmark-shape" className="awra-big-logo__face" />
-    </svg>
+      src={awra3dHero}
+      alt="AWRA"
+    />
   );
 }
 
