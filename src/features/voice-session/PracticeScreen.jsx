@@ -75,7 +75,17 @@ function AwraBigLogo() {
       aria-label="AWRA"
     >
       <defs>
-        <g id="awra-wordmark-shape">
+        <linearGradient id="awra-hero-face-gradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="58%" stopColor="#f4f4f4" />
+          <stop offset="100%" stopColor="#d8d8d8" />
+        </linearGradient>
+        <linearGradient id="awra-hero-extrusion-gradient" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#d2d2d2" />
+          <stop offset="35%" stopColor="#898989" />
+          <stop offset="100%" stopColor="#3b3b3b" />
+        </linearGradient>
+        <g id="awra-hero-wordmark-shape">
           <path d="M4 23 8 8l9 9 8-15 9 15 9-9 4 15-3 5H7l-3-5Z" />
           <g transform="skewX(-8)">
             <text
@@ -90,18 +100,32 @@ function AwraBigLogo() {
             </text>
           </g>
         </g>
+        <mask
+          id="awra-hero-extrusion-mask"
+          x="0"
+          y="0"
+          width="280"
+          height="88"
+          maskUnits="userSpaceOnUse"
+        >
+          <rect x="0" y="0" width="280" height="88" fill="#000000" />
+          <use
+            href="#awra-hero-wordmark-shape"
+            fill="#ffffff"
+            transform="translate(5 7)"
+          />
+          <use href="#awra-hero-wordmark-shape" fill="#000000" />
+        </mask>
       </defs>
-      <use
-        href="#awra-wordmark-shape"
-        className="awra-big-logo__extrusion awra-big-logo__extrusion--back"
-        transform="translate(3 7)"
+      <rect
+        x="0"
+        y="0"
+        width="280"
+        height="88"
+        fill="url(#awra-hero-extrusion-gradient)"
+        mask="url(#awra-hero-extrusion-mask)"
       />
-      <use
-        href="#awra-wordmark-shape"
-        className="awra-big-logo__extrusion awra-big-logo__extrusion--middle"
-        transform="translate(1 4)"
-      />
-      <use href="#awra-wordmark-shape" className="awra-big-logo__face" />
+      <use href="#awra-hero-wordmark-shape" className="awra-big-logo__face" />
     </svg>
   );
 }
