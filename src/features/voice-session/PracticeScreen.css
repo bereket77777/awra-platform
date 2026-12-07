@@ -224,8 +224,8 @@ button.awra-status-pill:hover {
 
 .awra-big-logo {
   display: block;
-  width: min(100%, 300px);
-  max-width: 300px;
+  width: min(100%, 306px);
+  max-width: 306px;
   height: auto;
   flex: 0 0 auto;
   align-self: center;
@@ -233,7 +233,6 @@ button.awra-status-pill:hover {
   background: #000000;
   color: #ffffff;
   filter: drop-shadow(-4px 8px 7px rgba(0, 0, 0, 0.72));
-  margin-bottom: -4px;
 }
 
 .awra-big-logo__face {
