@@ -242,7 +242,7 @@ button.awra-status-pill:hover {
   paint-order: stroke fill;
   filter:
     drop-shadow(0.75px -0.75px 0 rgba(255, 255, 255, 0.5))
-    drop-shadow(-0.75px 1px 0 rgba(0, 0, 0, 0.55));
+    drop-shadow(-1.25px 1.5px 0 rgba(0, 0, 0, 0.7));
 }
 
 .awra-practice__heading {
