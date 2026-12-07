@@ -70,7 +70,7 @@ function AwraBigLogo() {
   return (
     <svg
       className="awra-big-logo"
-      viewBox="0 0 280 88"
+      viewBox="0 0 500 170"
       role="img"
       aria-label="AWRA"
     >
@@ -86,33 +86,34 @@ function AwraBigLogo() {
           <stop offset="100%" stopColor="#3b3b3b" />
         </linearGradient>
         <g id="awra-hero-wordmark-shape">
-          <path d="M4 23 8 8l9 9 8-15 9 15 9-9 4 15-3 5H7l-3-5Z" />
-          <g transform="skewX(-8)">
-            <text
-              x="27"
-              y="69"
-              fontFamily="Arial, Helvetica, sans-serif"
-              fontSize="62"
-              fontWeight="900"
-              letterSpacing="1"
-            >
-              AWRA
-            </text>
-          </g>
+          <path
+            d="M0 151 62 39 124 151Z M44 124 62 78 80 124Z"
+            fillRule="evenodd"
+          />
+          <path d="M128 42H155L169 105 185 42H214L229 105 244 42H270L246 151H220L199 103 179 151H151Z" />
+          <path
+            d="M272 39h49c31 0 48 16 48 44 0 20-10 34-28 40l42 28h-44l-31-27h-4v27h-32V39Zm34 29v30h15c12 0 18-5 18-15s-6-15-18-15h-15Z"
+            fillRule="evenodd"
+          />
+          <path
+            d="M376 151 438 39 500 151Z M420 124 438 78 456 124Z"
+            fillRule="evenodd"
+          />
+          <path d="M14 42 21 13 40 29 57 0 74 29 94 13 102 42 96 49H20Z" />
         </g>
         <mask
           id="awra-hero-extrusion-mask"
           x="0"
           y="0"
-          width="280"
-          height="88"
+          width="500"
+          height="170"
           maskUnits="userSpaceOnUse"
         >
-          <rect x="0" y="0" width="280" height="88" fill="#000000" />
+          <rect x="0" y="0" width="500" height="170" fill="#000000" />
           <use
             href="#awra-hero-wordmark-shape"
             fill="#ffffff"
-            transform="translate(5 7)"
+            transform="translate(10 12)"
           />
           <use href="#awra-hero-wordmark-shape" fill="#000000" />
         </mask>
@@ -120,8 +121,8 @@ function AwraBigLogo() {
       <rect
         x="0"
         y="0"
-        width="280"
-        height="88"
+        width="500"
+        height="170"
         fill="url(#awra-hero-extrusion-gradient)"
         mask="url(#awra-hero-extrusion-mask)"
       />

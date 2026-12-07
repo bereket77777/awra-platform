@@ -233,12 +233,13 @@ button.awra-status-pill:hover {
   background: #000000;
   color: #ffffff;
   filter: drop-shadow(0 8px 7px rgba(0, 0, 0, 0.7));
+  margin-bottom: -4px;
 }
 
 .awra-big-logo__face {
   fill: url(#awra-hero-face-gradient);
-  stroke: rgba(255, 255, 255, 0.65);
-  stroke-width: 0.45px;
+  stroke: rgba(255, 255, 255, 0.72);
+  stroke-width: 1.1px;
   paint-order: stroke fill;
   filter:
     drop-shadow(-0.75px -0.75px 0 rgba(255, 255, 255, 0.42))
