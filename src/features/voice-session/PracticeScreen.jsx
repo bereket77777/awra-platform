@@ -68,13 +68,7 @@ function TrophyIcon() {
 }
 
 function AwraBigLogo() {
-  return (
-    <img
-      className="awra-big-logo"
-      src={awra3dHero}
-      alt="AWRA"
-    />
-  );
+  return <img className="awra-big-logo" src={awra3dHero} alt="AWRA" />;
 }
 
 function getEmptyActivityWeek() {
