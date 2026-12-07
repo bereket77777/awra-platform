@@ -224,8 +224,8 @@ button.awra-status-pill:hover {
 
 .awra-big-logo {
   display: block;
-  width: min(100%, 280px);
-  max-width: 280px;
+  width: min(100%, 300px);
+  max-width: 300px;
   height: auto;
   flex: 0 0 auto;
   align-self: center;
