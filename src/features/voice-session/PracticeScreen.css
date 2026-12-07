@@ -232,6 +232,27 @@ button.awra-status-pill:hover {
   box-sizing: border-box;
   background: #000000;
   color: #ffffff;
+  filter: drop-shadow(0 7px 6px rgba(0, 0, 0, 0.55));
+}
+
+.awra-big-logo__extrusion,
+.awra-big-logo__face {
+  fill: currentColor;
+}
+
+.awra-big-logo__extrusion--back {
+  color: #444444;
+}
+
+.awra-big-logo__extrusion--middle {
+  color: #686868;
+}
+
+.awra-big-logo__face {
+  color: #ffffff;
+  filter:
+    drop-shadow(-1px -1px 0 rgba(255, 255, 255, 0.48))
+    drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
 }
 
 .awra-practice__heading {

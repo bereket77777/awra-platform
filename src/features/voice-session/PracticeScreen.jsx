@@ -74,20 +74,34 @@ function AwraBigLogo() {
       role="img"
       aria-label="AWRA"
     >
-      <path d="M4 23 8 8l9 9 8-15 9 15 9-9 4 15-3 5H7l-3-5Z" fill="currentColor" />
-      <g transform="skewX(-8)">
-        <text
-          x="27"
-          y="69"
-          fill="currentColor"
-          fontFamily="Arial, Helvetica, sans-serif"
-          fontSize="62"
-          fontWeight="900"
-          letterSpacing="1"
-        >
-          AWRA
-        </text>
-      </g>
+      <defs>
+        <g id="awra-wordmark-shape">
+          <path d="M4 23 8 8l9 9 8-15 9 15 9-9 4 15-3 5H7l-3-5Z" />
+          <g transform="skewX(-8)">
+            <text
+              x="27"
+              y="69"
+              fontFamily="Arial, Helvetica, sans-serif"
+              fontSize="62"
+              fontWeight="900"
+              letterSpacing="1"
+            >
+              AWRA
+            </text>
+          </g>
+        </g>
+      </defs>
+      <use
+        href="#awra-wordmark-shape"
+        className="awra-big-logo__extrusion awra-big-logo__extrusion--back"
+        transform="translate(3 7)"
+      />
+      <use
+        href="#awra-wordmark-shape"
+        className="awra-big-logo__extrusion awra-big-logo__extrusion--middle"
+        transform="translate(1 4)"
+      />
+      <use href="#awra-wordmark-shape" className="awra-big-logo__face" />
     </svg>
   );
 }
