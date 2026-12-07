@@ -81,10 +81,11 @@ function AwraBigLogo() {
           <stop offset="100%" stopColor="#d8d8d8" />
         </linearGradient>
         <linearGradient id="awra-hero-extrusion-gradient" x1="1" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ededed" />
-          <stop offset="24%" stopColor="#aaaaaa" />
-          <stop offset="58%" stopColor="#626262" />
-          <stop offset="100%" stopColor="#252525" />
+          <stop offset="0%" stopColor="#f1f1f1" />
+          <stop offset="16%" stopColor="#c5c5c5" />
+          <stop offset="38%" stopColor="#858585" />
+          <stop offset="68%" stopColor="#4a4a4a" />
+          <stop offset="100%" stopColor="#202020" />
         </linearGradient>
         <g id="awra-hero-wordmark-shape">
           <path

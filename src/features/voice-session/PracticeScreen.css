@@ -232,7 +232,9 @@ button.awra-status-pill:hover {
   box-sizing: border-box;
   background: #000000;
   color: #ffffff;
-  filter: drop-shadow(-4px 8px 7px rgba(0, 0, 0, 0.72));
+  filter:
+    drop-shadow(-6px 10px 10px rgba(0, 0, 0, 0.82))
+    drop-shadow(-1px 5px 12px rgba(190, 190, 190, 0.1));
 }
 
 .awra-big-logo__face {
