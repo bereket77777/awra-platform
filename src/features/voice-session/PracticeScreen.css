@@ -232,7 +232,7 @@ button.awra-status-pill:hover {
   box-sizing: border-box;
   background: #000000;
   color: #ffffff;
-  filter: drop-shadow(0 8px 7px rgba(0, 0, 0, 0.7));
+  filter: drop-shadow(-4px 8px 7px rgba(0, 0, 0, 0.72));
   margin-bottom: -4px;
 }
 
@@ -242,8 +242,8 @@ button.awra-status-pill:hover {
   stroke-width: 1.1px;
   paint-order: stroke fill;
   filter:
-    drop-shadow(-0.75px -0.75px 0 rgba(255, 255, 255, 0.42))
-    drop-shadow(0.75px 1px 0 rgba(0, 0, 0, 0.5));
+    drop-shadow(0.75px -0.75px 0 rgba(255, 255, 255, 0.5))
+    drop-shadow(-0.75px 1px 0 rgba(0, 0, 0, 0.55));
 }
 
 .awra-practice__heading {

@@ -70,7 +70,7 @@ function AwraBigLogo() {
   return (
     <svg
       className="awra-big-logo"
-      viewBox="0 0 500 170"
+      viewBox="-14 0 514 170"
       role="img"
       aria-label="AWRA"
     >
@@ -80,10 +80,11 @@ function AwraBigLogo() {
           <stop offset="58%" stopColor="#f4f4f4" />
           <stop offset="100%" stopColor="#d8d8d8" />
         </linearGradient>
-        <linearGradient id="awra-hero-extrusion-gradient" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#d2d2d2" />
-          <stop offset="35%" stopColor="#898989" />
-          <stop offset="100%" stopColor="#3b3b3b" />
+        <linearGradient id="awra-hero-extrusion-gradient" x1="1" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#dddddd" />
+          <stop offset="28%" stopColor="#a0a0a0" />
+          <stop offset="62%" stopColor="#686868" />
+          <stop offset="100%" stopColor="#353535" />
         </linearGradient>
         <g id="awra-hero-wordmark-shape">
           <path
@@ -103,25 +104,25 @@ function AwraBigLogo() {
         </g>
         <mask
           id="awra-hero-extrusion-mask"
-          x="0"
+          x="-14"
           y="0"
-          width="500"
+          width="514"
           height="170"
           maskUnits="userSpaceOnUse"
         >
-          <rect x="0" y="0" width="500" height="170" fill="#000000" />
+          <rect x="-14" y="0" width="514" height="170" fill="#000000" />
           <use
             href="#awra-hero-wordmark-shape"
             fill="#ffffff"
-            transform="translate(10 12)"
+            transform="translate(-10 12)"
           />
           <use href="#awra-hero-wordmark-shape" fill="#000000" />
         </mask>
       </defs>
       <rect
-        x="0"
+        x="-14"
         y="0"
-        width="500"
+        width="514"
         height="170"
         fill="url(#awra-hero-extrusion-gradient)"
         mask="url(#awra-hero-extrusion-mask)"
