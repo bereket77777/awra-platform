@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./PracticeScreen.css";
+import ActivityView from "../../components/ActivityView.tsx";
+import NotificationsPanel from "../../components/NotificationsPanel.tsx";
 import awra3dHero from "../../assets/awra-3d-hero.png";
 import { utcScheduleToLocal } from "../../lib/taskSchedule.js";
 
@@ -69,95 +71,6 @@ function TrophyIcon() {
 
 function AwraBigLogo() {
   return <img className="awra-big-logo" src={awra3dHero} alt="AWRA" />;
-}
-
-function getEmptyActivityWeek() {
-  return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date();
-    date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() - (6 - index));
-    const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-    return { date: dateKey, minutes: 0 };
-  });
-}
-
-const EMPTY_ACTIVITY_WEEK = getEmptyActivityWeek();
-
-function getWeekdayLabel(date) {
-  const parsedDate = new Date(`${date}T00:00:00`);
-  return Number.isNaN(parsedDate.getTime())
-    ? ""
-    : parsedDate.toLocaleDateString(undefined, { weekday: "short" });
-}
-
-function ActivityGraph({ data }) {
-  const max = Math.max(...data.map((day) => Number(day.minutes) || 0), 1);
-
-  return (
-    <div className="awra-activity__graph" aria-label="Practice time over the last seven days">
-      {data.map((day) => {
-        const minutes = Number(day.minutes) || 0;
-        return (
-          <div className="awra-activity__column" key={day.date}>
-            <span className="awra-activity__value">{minutes}</span>
-            <span
-              className="awra-activity__bar"
-              style={{ height: `${minutes === 0 ? 2 : Math.max((minutes / max) * 100, 8)}%` }}
-            />
-            <span className="awra-activity__day">{getWeekdayLabel(day.date)}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function ActivityView({ activitySummary, user, profile }) {
-  const displayName = profile?.display_name || user?.user_metadata?.display_name || "student";
-  const activity = activitySummary?.activity ?? {};
-  const streak = activitySummary?.streak ?? {};
-  const currentStreak = streak.current_days ?? profile?.current_streak_days ?? 0;
-  const longestStreak = streak.longest_days ?? profile?.longest_streak_days ?? 0;
-  const rankTier = streak.rank_tier ?? profile?.rank_tier ?? "—";
-  const graphData =
-    Array.isArray(activity.last_7_days) && activity.last_7_days.length > 0
-      ? activity.last_7_days
-      : EMPTY_ACTIVITY_WEEK;
-  const summaryCards = [
-    ["Today", activity.today_minutes ?? 0, "min"],
-    ["This Week", activity.this_week_minutes ?? 0, "min"],
-    ["This Month", activity.this_month_minutes ?? 0, "min"],
-    ["Current streak", currentStreak, "days"],
-    ["Longest streak", longestStreak, "days"],
-    ["Rank", rankTier, ""],
-  ];
-
-  return (
-    <section
-      className="awra-content-view awra-activity-view"
-      aria-label={`Practice activity for ${displayName}, current streak ${currentStreak} days, longest streak ${longestStreak} days, rank ${rankTier}`}
-    >
-      <div className="awra-content-view__heading">
-        <h2>Activity</h2>
-        <p>Speaking time</p>
-      </div>
-      <div className="awra-activity__summary">
-        {summaryCards.map(([label, value, unit]) => (
-          <article className="awra-activity__summary-card" key={label}>
-            <span>{label}</span>
-            <strong>{value} {unit && <small>{unit}</small>}</strong>
-          </article>
-        ))}
-      </div>
-      <section className="awra-activity__chart-card" aria-label="Last seven days">
-        <div className="awra-activity__chart-heading">
-          <h3>Last 7 days</h3>
-          <span>Minutes</span>
-        </div>
-        <ActivityGraph data={graphData} />
-      </section>
-    </section>
-  );
 }
 
 function TaskReminderControls({ task, pending, onSave }) {
@@ -419,7 +332,7 @@ export default function PracticeScreen({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const profileRef = useRef(null);
   const accountName = profile?.display_name || displayName;
-  const rankTier = activitySummary?.streak?.rank_tier ?? profile?.rank_tier ?? "Starter";
+  const rankTier = activitySummary?.rank_tier ?? profile?.rank_tier ?? "Starter";
 
   async function handleAllowNotifications() {
     try {
@@ -518,66 +431,15 @@ export default function PracticeScreen({
         )}
         {pushError && <p className="awra-inline-error" role="alert">{pushError}</p>}
         {notificationsOpen ? (
-          <section className="awra-content-view awra-notification-view" aria-label="Notifications">
-            <div className="awra-content-view__heading">
-              <h2>Notifications</h2>
-              <div className="awra-notification-actions">
-              <button
-                type="button"
-                className="awra-text-button"
-                onClick={onMarkAllNotificationsRead}
-                disabled={unreadCount === 0 || notificationPendingIds.length > 0}
-              >
-                Mark all read
-              </button>
-              <button
-                type="button"
-                className="awra-text-button"
-                onClick={() => setNotificationsOpen(false)}
-              >
-                Done
-              </button>
-              </div>
-            </div>
-            {notificationError && <p className="awra-inline-error" role="alert">{notificationError}</p>}
-            {notifications.length === 0 ? (
-              <p className="awra-empty-state">You’re all caught up.</p>
-            ) : (
-              <ul className="awra-notification-list">
-                {notifications.map((notification) => (
-                  <li
-                    className={`awra-notification awra-notification--${notification.kind} ${notification.read_at ? "is-read" : "is-unread"}`}
-                    key={notification.id}
-                  >
-                    <div>
-                      <span className="awra-notification__kind">
-                        {notification.kind === "appreciation"
-                          ? "Appreciation"
-                          : notification.kind === "milestone"
-                            ? "Milestone"
-                            : notification.kind === "warning"
-                              ? "Warning"
-                              : "Update"}
-                      </span>
-                      <h3>{notification.title}</h3>
-                      <p>{notification.body}</p>
-                    </div>
-                    {!notification.read_at && (
-                      <button
-                        type="button"
-                        className="awra-text-button"
-                        onClick={() => onMarkNotificationRead?.(notification.id)}
-                        disabled={notificationPendingIds.includes(notification.id)}
-                        aria-label={`Mark ${notification.title} as read`}
-                      >
-                        Read
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <NotificationsPanel
+            notifications={notifications}
+            unreadCount={unreadCount}
+            error={notificationError}
+            pendingIds={notificationPendingIds}
+            onMarkRead={onMarkNotificationRead}
+            onMarkAllRead={onMarkAllNotificationsRead}
+            onClose={() => setNotificationsOpen(false)}
+          />
         ) : activeTab === "activity" ? (
           <ActivityView activitySummary={activitySummary} user={user} profile={profile} />
         ) : activeTab === "tasks" ? (

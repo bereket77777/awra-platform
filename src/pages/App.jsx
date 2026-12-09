@@ -2,8 +2,11 @@
 import AwraButton from "../components/AwraButton.jsx";
 import PracticeScreen from "../features/voice-session/PracticeScreen.jsx";
 import WelcomeOnboarding from "../features/onboarding/WelcomeOnboarding.jsx";
+import { logCompletedSessionMinutes } from "../lib/activity.ts";
 import supabase from "../lib/supabase.js";
 import { localScheduleToUtc } from "../lib/taskSchedule.js";
+import { useActivitySummary } from "../hooks/useActivitySummary.ts";
+import { useNotifications } from "../hooks/useNotifications.ts";
 
 /**
  * AWRA — this pass fixes (see chat for the full writeup):
@@ -298,10 +301,6 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [profileUserId, setProfileUserId] = useState(null);
   const [profileError, setProfileError] = useState("");
-  const [activitySummary, setActivitySummary] = useState(null);
-  const [notifications, setNotifications] = useState([]);
-  const [notificationError, setNotificationError] = useState("");
-  const [notificationPendingIds, setNotificationPendingIds] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [tasksLoading, setTasksLoading] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
@@ -326,10 +325,6 @@ export default function App() {
 
   function resetUserScopedState(userId = null) {
     activitySummaryUserIdRef.current = userId;
-    setActivitySummary(null);
-    setNotifications([]);
-    setNotificationError("");
-    setNotificationPendingIds([]);
     setTasks([]);
     setTasksLoading(Boolean(userId));
     setTaskError("");
@@ -349,36 +344,6 @@ export default function App() {
       setProfileError("");
     }
   }
-
-  const refreshNotifications = useCallback(async (userId) => {
-    if (!userId || !supabase) return;
-    try {
-      const { data, error } = await supabase
-        .from("notifications")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(20);
-      if (error) throw error;
-      if (activitySummaryUserIdRef.current === userId) {
-        setNotifications(data ?? []);
-        setNotificationError("");
-      }
-    } catch (error) {
-      if (activitySummaryUserIdRef.current === userId) {
-        logError("notifications-fetch", error);
-        setNotificationError("Unable to load notifications. Please try again.");
-      }
-    }
-  }, []);
-
-  const handleSessionFinished = useCallback(
-    (updatedSummary, summaryUserId = activitySummaryUserIdRef.current) => {
-      if (!summaryUserId || summaryUserId !== activitySummaryUserIdRef.current) return;
-      if (updatedSummary) setActivitySummary(updatedSummary);
-      void refreshNotifications(summaryUserId);
-    },
-    [refreshNotifications],
-  );
 
   /* TODO: Re-enable guest flow: restore guest position and VIP form state.
   const [showGuestForm, setShowGuestForm] = useState(false);
@@ -404,6 +369,15 @@ export default function App() {
   const activeUserId = user?.id ?? null;
   const activeProfile = profileUserId === activeUserId ? profile : null;
   const activeProfileError = profileUserId === activeUserId ? profileError : "";
+  const { activitySummary, refresh: refreshActivitySummary } = useActivitySummary(supabase, activeUserId);
+  const {
+    notifications,
+    unreadCount,
+    error: notificationError,
+    pendingIds: notificationPendingIds,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useNotifications(supabase, activeUserId);
   const [activityData, setActivityData] = useState(EMPTY_ACTIVITY_DATA);
   const activityDataRef = useRef(activityData);
 
@@ -580,10 +554,6 @@ export default function App() {
   }, [activeUserId]);
 
   useEffect(() => {
-    if (activeUserId) void refreshNotifications(activeUserId);
-  }, [activeUserId, refreshNotifications]);
-
-  useEffect(() => {
     let cancelled = false;
     if (
       !activeUserId ||
@@ -620,33 +590,6 @@ export default function App() {
     }
 
     void checkPushSubscription();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeUserId]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    if (!activeUserId || !supabase) {
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    async function loadActivitySummary() {
-      try {
-        const { data, error } = await supabase.rpc("get_activity_summary");
-        if (error) throw error;
-        if (!cancelled && activitySummaryUserIdRef.current === activeUserId) {
-          setActivitySummary(data);
-        }
-      } catch (error) {
-        if (!cancelled) logError("activity-summary-fetch", error);
-      }
-    }
-
-    void loadActivitySummary();
     return () => {
       cancelled = true;
     };
@@ -903,84 +846,6 @@ export default function App() {
     }
   }
 
-  async function markNotificationRead(notificationId) {
-    const notification = notifications.find((item) => item.id === notificationId);
-    if (
-      !activeUserId ||
-      !supabase ||
-      !notification ||
-      notification.read_at ||
-      notificationPendingIds.includes(notificationId)
-    ) {
-      return;
-    }
-
-    const readAt = new Date().toISOString();
-    setNotificationPendingIds((currentIds) => [...currentIds, notificationId]);
-    setNotificationError("");
-    setNotifications((currentItems) => currentItems.map((item) => (
-      item.id === notificationId ? { ...item, read_at: readAt } : item
-    )));
-
-    try {
-      const { error } = await supabase
-        .from("notifications")
-        .update({ read_at: readAt })
-        .eq("id", notificationId)
-        .eq("user_id", activeUserId)
-        .is("read_at", null);
-      if (error) throw error;
-    } catch (error) {
-      logError("notification-read", error);
-      if (activitySummaryUserIdRef.current === activeUserId) {
-        setNotifications((currentItems) => currentItems.map((item) => (
-          item.id === notificationId && item.read_at === readAt
-            ? { ...item, read_at: notification.read_at }
-            : item
-        )));
-        setNotificationError("Unable to update this notification.");
-      }
-    } finally {
-      if (activitySummaryUserIdRef.current === activeUserId) {
-        setNotificationPendingIds((currentIds) => currentIds.filter((id) => id !== notificationId));
-      }
-    }
-  }
-
-  async function markAllNotificationsRead() {
-    if (!activeUserId || !supabase || notifications.every((item) => item.read_at)) return;
-    const unreadIds = notifications.filter((item) => !item.read_at).map((item) => item.id);
-    const readAt = new Date().toISOString();
-    setNotificationError("");
-    setNotificationPendingIds((currentIds) => [...new Set([...currentIds, ...unreadIds])]);
-    setNotifications((currentItems) => currentItems.map((item) => (
-      item.read_at ? item : { ...item, read_at: readAt }
-    )));
-
-    try {
-      const { error } = await supabase
-        .from("notifications")
-        .update({ read_at: readAt })
-        .eq("user_id", activeUserId)
-        .is("read_at", null);
-      if (error) throw error;
-    } catch (error) {
-      logError("notifications-read-all", error);
-      if (activitySummaryUserIdRef.current === activeUserId) {
-        setNotifications((currentItems) => currentItems.map((item) => (
-          unreadIds.includes(item.id) && item.read_at === readAt
-            ? { ...item, read_at: null }
-            : item
-        )));
-        setNotificationError("Unable to update notifications.");
-      }
-    } finally {
-      if (activitySummaryUserIdRef.current === activeUserId) {
-        setNotificationPendingIds((currentIds) => currentIds.filter((id) => !unreadIds.includes(id)));
-      }
-    }
-  }
-
   function startSpeakingSession(callSession) {
     if (
       !callSession ||
@@ -1042,6 +907,26 @@ export default function App() {
     callSession.speakingSessionFinalizationPromise = (async () => {
       let sessionId = null;
       try {
+        const practiceStartedAt = callSession.practiceStartedAt;
+        const activityElapsedSeconds = practiceStartedAt
+          ? Math.min(600, Math.max(0, Math.floor((Date.now() - practiceStartedAt) / 1000)))
+          : 0;
+
+        if (
+          practiceStartedAt &&
+          activityElapsedSeconds > 0 &&
+          !callSession.activityLogAttempted &&
+          supabase
+        ) {
+          callSession.activityLogAttempted = true;
+          try {
+            await logCompletedSessionMinutes(supabase, callSession.userId, activityElapsedSeconds);
+            void refreshActivitySummary();
+          } catch (activityError) {
+            logError("activity-log", activityError);
+          }
+        }
+
         sessionId =
           callSession.speakingSessionId ??
           (await callSession.speakingSessionStartPromise) ??
@@ -1058,7 +943,7 @@ export default function App() {
           p_status: endStatus,
         });
         if (error) throw error;
-        handleSessionFinished(data, callSession.userId);
+        void refreshActivitySummary();
         return data;
       } catch (error) {
         logError("speaking-session-finish", error);
@@ -1073,7 +958,7 @@ export default function App() {
     })();
 
     return callSession.speakingSessionFinalizationPromise;
-  }, [handleSessionFinished]);
+  }, [refreshActivitySummary]);
 
   const finishCall = useCallback((message = "", endStatusOverride = null) => {
     const session = sessionRef.current;
@@ -1839,8 +1724,6 @@ export default function App() {
   const userEnglishLevel = user?.user_metadata?.english_level;
   const isIdleDashboard = Boolean(user) && callState === "idle";
   const isWelcomeScreen = !authLoading && !user && !showAuthScreen;
-  const unreadCount = notifications.filter((notification) => !notification.read_at).length;
-
   return (
     <div className={isWelcomeScreen ? "" : `mx-auto flex min-h-dvh max-w-md flex-col bg-black px-5 text-white ${isIdleDashboard ? "pt-6" : "py-6"}`}>
       {!isIdleDashboard && !isWelcomeScreen && (
@@ -2114,7 +1997,6 @@ export default function App() {
                   onSignOut={handleSignOut}
                   onPractice={startPractice}
                   activitySummary={activitySummary}
-                  onSessionFinished={handleSessionFinished}
                   notifications={notifications}
                   unreadCount={unreadCount}
                   notificationError={notificationError}

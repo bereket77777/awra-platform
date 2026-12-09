@@ -559,6 +559,19 @@ button.awra-status-pill:hover {
   padding: 13px 12px;
 }
 
+.awra-notification__content {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.awra-notification__content:disabled {
+  cursor: default;
+}
+
 .awra-notification > div {
   min-width: 0;
 }
