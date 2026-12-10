@@ -82,8 +82,42 @@ const iceServers = [
 const turnUrls = [turnUrl, turnTlsUrl]
   .filter(Boolean)
   .flatMap((url) => url.split(",").map((entry) => entry.trim()).filter(Boolean));
-if (turnUrls.length && turnUsername && turnCredential) {
-  iceServers.push({ urls: turnUrls, username: turnUsername, credential: turnCredential });
+function getTcpFallbackUrl(url) {
+  if (!/^turn:/i.test(url) || /^turns:/i.test(url)) return null;
+
+  const queryIndex = url.indexOf("?");
+  if (queryIndex === -1) return `${url}?transport=tcp`;
+
+  const baseUrl = url.slice(0, queryIndex);
+  const query = url.slice(queryIndex + 1);
+  if (/(^|&)transport=/i.test(query)) {
+    return `${baseUrl}?${query.replace(/(^|&)transport=[^&]*/i, "$1transport=tcp")}`;
+  }
+  return `${url}&transport=tcp`;
+}
+if (turnUsername && turnCredential) {
+  if (turnUrl) {
+    const udpAndTcpUrls = turnUrls
+      .filter((url) => /^turn:/i.test(url))
+      .flatMap((url) => [url, getTcpFallbackUrl(url)].filter(Boolean));
+    if (udpAndTcpUrls.length) {
+      iceServers.push({
+        urls: [...new Set(udpAndTcpUrls)],
+        username: turnUsername,
+        credential: turnCredential,
+      });
+    }
+  }
+  if (turnTlsUrl) {
+    const tlsUrls = turnUrls.filter((url) => /^turns:/i.test(url));
+    if (tlsUrls.length) {
+      iceServers.push({
+        urls: [...new Set(tlsUrls)],
+        username: turnUsername,
+        credential: turnCredential,
+      });
+    }
+  }
 }
 
 const rtcConfiguration = { iceServers, iceCandidatePoolSize: 4 };
@@ -281,6 +315,7 @@ function disposeSession(session, audioRef) {
   if (session.peerConnection) {
     session.peerConnection.onicecandidate = null;
     session.peerConnection.onicecandidateerror = null;
+    session.peerConnection.onicegatheringstatechange = null;
     session.peerConnection.ontrack = null;
     session.peerConnection.onconnectionstatechange = null;
     session.peerConnection.oniceconnectionstatechange = null;
@@ -358,6 +393,7 @@ export default function App() {
   const [currentTopic, setCurrentTopic] = useState(speakingTopics[0]);
   const [muted, setMuted] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [connectionStatus, setConnectionStatus] = useState("");
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const audioRef = useRef(null);
   const sessionRef = useRef(null);
@@ -1003,6 +1039,7 @@ export default function App() {
     setCallState("idle");
     setRemainingSeconds(600);
     setMuted(false);
+    setConnectionStatus("");
     setAudioPlaybackBlocked(false);
     setErrorMessage(message);
   }, [finalizeSession, updateActivityData]);
@@ -1204,7 +1241,12 @@ export default function App() {
 
     try {
       session.localStream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
         video: false,
       });
       if (sessionRef.current !== session || session.disposed) {
@@ -1232,6 +1274,7 @@ export default function App() {
         setRemainingSeconds(600);
         session.practiceStartedAt = Date.now();
         session.activityRecordedSeconds = 0;
+        setConnectionStatus("Connected.");
         setCallState("connected");
         void startSpeakingSession(session);
       }
@@ -1247,8 +1290,24 @@ export default function App() {
           });
       };
       peerConnection.onicecandidate = (event) => {
-        if (!event.candidate || session.disposed) return;
+        if (session.disposed) return;
+        if (!event.candidate) {
+          console.info("[AWRA:ice-candidate]", {
+            event: "gathering-complete",
+            iceGatheringState: peerConnection.iceGatheringState,
+          });
+          return;
+        }
         const candidate = event.candidate.toJSON();
+        const candidateLine = event.candidate.candidate;
+        const candidateType = candidateLine.match(/\btyp\s+(host|srflx|relay)\b/i)?.[1]?.toLowerCase()
+          ?? "unknown";
+        const protocol = candidateLine.trim().split(/\s+/)[2]?.toLowerCase() ?? "unknown";
+        console.info("[AWRA:ice-candidate]", {
+          type: candidateType,
+          protocol,
+          iceGatheringState: peerConnection.iceGatheringState,
+        });
         if (!session.roomSubscribed) {
           session.pendingLocalCandidates.push(candidate);
         } else {
@@ -1259,10 +1318,12 @@ export default function App() {
         }
       };
 
-      const logPeerConnectionState = () => {
-        console.info("[AWRA:peer-connection-state]", {
-          connectionState: peerConnection.connectionState,
+      const logPeerConnectionState = (event) => {
+        console.info("[AWRA:webrtc-state]", {
+          event,
+          iceGatheringState: peerConnection.iceGatheringState,
           iceConnectionState: peerConnection.iceConnectionState,
+          connectionState: peerConnection.connectionState,
           signalingState: peerConnection.signalingState,
         });
       };
@@ -1273,44 +1334,83 @@ export default function App() {
           errorText: event.errorText,
         });
       };
-      peerConnection.oniceconnectionstatechange = logPeerConnectionState;
-      peerConnection.onsignalingstatechange = logPeerConnectionState;
+      function restartIceAfterFailure(immediate = false) {
+        if (session.disposed || session.iceRestarting) return;
+        session.iceRestarting = true;
+        setConnectionStatus("Connection interrupted. Reconnecting…");
+
+        const restart = () => {
+          if (session.disposed) return;
+          if (!["disconnected", "failed"].includes(peerConnection.iceConnectionState)) {
+            session.iceRestarting = false;
+            return;
+          }
+
+          try {
+            peerConnection.restartIce();
+            setSessionTimeout(session, "iceRestart", () => {
+              if (session.disposed) return;
+              if (peerConnection.iceConnectionState === "connected") {
+                session.iceRestarting = false;
+                return;
+              }
+              failSession(session, "The voice connection was lost. Please try again.");
+            }, ICE_RESTART_TIMEOUT_MS);
+          } catch (error) {
+            session.iceRestarting = false;
+            logError("ice-restart", error);
+            failSession(session, "The voice connection was lost. Please try again.");
+          }
+        };
+
+        if (immediate) {
+          restart();
+        } else {
+          setSessionTimeout(session, "iceDisconnect", restart, ICE_DISCONNECT_GRACE_MS);
+        }
+      }
+
+      peerConnection.onicegatheringstatechange = () => logPeerConnectionState("ice-gathering");
+      peerConnection.oniceconnectionstatechange = () => {
+        logPeerConnectionState("ice-connection");
+        const state = peerConnection.iceConnectionState;
+        if (session.disposed) return;
+
+        if (state === "connected" || state === "completed") {
+          clearSessionTimeout(session, "iceDisconnect");
+          clearSessionTimeout(session, "iceRestart");
+          session.iceRestarting = false;
+          setConnectionStatus("Connected.");
+          markPracticeConnected();
+        } else if (state === "disconnected") {
+          restartIceAfterFailure();
+        } else if (state === "failed") {
+          restartIceAfterFailure(true);
+        } else if (state === "checking" || state === "new") {
+          setConnectionStatus("Establishing a secure voice connection…");
+        }
+      };
+      peerConnection.onsignalingstatechange = () => logPeerConnectionState("signaling");
       peerConnection.onconnectionstatechange = () => {
-        logPeerConnectionState();
+        logPeerConnectionState("connection");
         const state = peerConnection.connectionState;
         if (session.disposed) return;
 
         if (state === "connected") {
+          setConnectionStatus("Connected.");
           markPracticeConnected();
+        } else if (state === "connecting" || state === "new") {
+          setConnectionStatus("Establishing a secure voice connection…");
+        } else if (state === "disconnected" || state === "failed") {
+          setConnectionStatus("Connection interrupted. Reconnecting…");
+          if (peerConnection.iceConnectionState === "disconnected") {
+            restartIceAfterFailure();
+          } else if (peerConnection.iceConnectionState === "failed") {
+            restartIceAfterFailure(true);
+          }
         }
 
-        if (state === "disconnected") {
-          setSessionTimeout(session, "iceDisconnect", () => {
-            if (session.disposed) return;
-            if (peerConnection.connectionState === "disconnected") {
-              try {
-                peerConnection.restartIce();
-                setSessionTimeout(session, "iceRestart", () => {
-                  if (
-                    !session.disposed &&
-                    peerConnection.connectionState !== "connected"
-                  ) {
-                    failSession(session, "The voice connection was lost. Please try again.");
-                  }
-                }, ICE_RESTART_TIMEOUT_MS);
-              } catch (error) {
-                logError("ice-restart", error);
-                failSession(session, "The voice connection was lost. Please try again.");
-              }
-            }
-          }, ICE_DISCONNECT_GRACE_MS);
-          return;
-        }
-
-        clearSessionTimeout(session, "iceDisconnect");
-        if (state === "connected") clearSessionTimeout(session, "iceRestart");
-
-        if (state === "failed" || state === "closed") {
+        if (state === "closed") {
           failSession(session, "The voice connection failed. Please try again.");
         }
       };
@@ -1361,8 +1461,10 @@ export default function App() {
 
       async function applyRemoteDescription(description) {
         await peerConnection.setRemoteDescription(description);
-        const candidates = session.pendingRemoteCandidates.splice(0);
-        await Promise.all(candidates.map(addRemoteCandidate));
+        while (session.pendingRemoteCandidates.length) {
+          const candidates = session.pendingRemoteCandidates.splice(0);
+          await Promise.all(candidates.map(addRemoteCandidate));
+        }
       }
 
       async function addRemoteCandidate(candidate) {
@@ -1596,6 +1698,7 @@ export default function App() {
     sessionRef.current = session;
     setCurrentTopic(initialTopic);
     setCallState("searching");
+    setConnectionStatus("Searching for a partner.");
 
     setSessionTimeout(session, "search", () => {
       if (sessionRef.current === session && !session.disposed && session.matchState !== "matched") {
@@ -1617,6 +1720,7 @@ export default function App() {
         status: "matched",
       });
       setCallState("connecting");
+      setConnectionStatus("Setting up your call…");
       void startRoom(session, partnerUserId, roomId);
     }
 
@@ -2044,7 +2148,9 @@ export default function App() {
               <>
                 <div className="space-y-3">
                   <h2 className="text-2xl font-semibold">Connecting…</h2>
-                  <p className="text-sm text-white/70">Found a partner — setting up your call.</p>
+                  <p className="text-sm text-white/70" role="status">
+                    {connectionStatus || "Found a partner — setting up your call."}
+                  </p>
                 </div>
                 <AwraButton onClick={() => finishCall()}>Cancel</AwraButton>
               </>
@@ -2066,7 +2172,9 @@ export default function App() {
                       {muted ? "Muted" : "Speaking"}
                     </span>
                   </div>
-                  <p className="text-sm text-white/70">You are connected with a speaking partner.</p>
+                  <p className="text-sm text-white/70" role="status">
+                    {connectionStatus || "You are connected with a speaking partner."}
+                  </p>
                   <p className="text-4xl font-semibold tabular-nums" role="timer">{formattedTime}</p>
                 </div>
                 {audioPlaybackBlocked && (
