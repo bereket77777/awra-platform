@@ -1,7 +1,9 @@
 ﻿import { useCallback, useEffect, useRef, useState } from "react";
 import AwraButton from "../components/AwraButton.jsx";
+import DiscussionPromptCard from "../features/voice-session/DiscussionPromptCard.jsx";
 import PracticeScreen from "../features/voice-session/PracticeScreen.jsx";
 import WelcomeOnboarding from "../features/onboarding/WelcomeOnboarding.jsx";
+import { DISCUSSION_TOPICS, getTopicForRoom } from "../data/discussionPrompts.ts";
 import { logCompletedSessionMinutes } from "../lib/activity.ts";
 import supabase from "../lib/supabase.js";
 import { localScheduleToUtc } from "../lib/taskSchedule.js";
@@ -46,17 +48,6 @@ import { useNotifications } from "../hooks/useNotifications.ts";
  *    channels, a true server-authoritative matchmaking queue, safety
  *    tooling (report/block), level-aware matching.
  */
-
-const speakingTopics = [
-  "What is a small habit that has made a meaningful difference in your life?",
-  "Describe a moment that changed the way you see an everyday problem.",
-  "If you could improve one thing in your community, what would it be and why?",
-  "Tell about a person who has influenced you, even if you have never met them.",
-  "What skill would you like to learn, and how would it change your routine?",
-  "When was the last time you changed your mind about something important?",
-  "What does a fulfilling day look like to you?",
-  "Describe a tradition or experience you would want to share with someone else.",
-];
 
 /* TODO: Re-enable guest flow: restore VIP ID validation via VITE_VIP_IDS.
 const VALID_VIP_IDS = new Set(
@@ -390,7 +381,6 @@ export default function App() {
   // Call & practice state
   const [callState, setCallState] = useState("idle"); // "idle" | "searching" | "connecting" | "connected"
   const [remainingSeconds, setRemainingSeconds] = useState(600);
-  const [currentTopic, setCurrentTopic] = useState(speakingTopics[0]);
   const [muted, setMuted] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [connectionStatus, setConnectionStatus] = useState("");
@@ -1237,6 +1227,7 @@ export default function App() {
   async function startRoom(session, partnerUserId, roomId) {
     session.partnerUserId = partnerUserId;
     session.roomId = roomId;
+    session.currentTopic = getTopicForRoom(roomId).title;
     let roomSubscribeFailure = "";
 
     try {
@@ -1270,7 +1261,6 @@ export default function App() {
 
         clearSessionTimeout(session, "iceConnect");
         clearSessionTimeout(session, "iceRestart");
-        setCurrentTopic(session.currentTopic);
         setRemainingSeconds(600);
         session.practiceStartedAt = Date.now();
         session.activityRecordedSeconds = 0;
@@ -1519,9 +1509,11 @@ export default function App() {
           });
         })
         .on("broadcast", { event: "speaking_topic" }, ({ payload }) => {
-          if (payload?.userId === session.userId || !speakingTopics.includes(payload?.topic)) return;
+          if (
+            payload?.userId === session.userId ||
+            !DISCUSSION_TOPICS.some((topic) => topic.title === payload?.topic)
+          ) return;
           session.currentTopic = payload.topic;
-          setCurrentTopic(payload.topic);
         })
         .on("presence", { event: "sync" }, () => {
           const participants = Object.values(roomChannel.presenceState()).flat();
@@ -1693,10 +1685,9 @@ export default function App() {
       return;
     }
 
-    const initialTopic = speakingTopics[Math.floor(Math.random() * speakingTopics.length)];
+    const initialTopic = getTopicForRoom(null).title;
     const session = createCallSession(activeUserId, initialTopic);
     sessionRef.current = session;
-    setCurrentTopic(initialTopic);
     setCallState("searching");
     setConnectionStatus("Searching for a partner.");
 
@@ -1792,22 +1783,6 @@ export default function App() {
         }
       }
     });
-  }
-
-  function selectNewTopic() {
-    const options = speakingTopics.filter((topic) => topic !== currentTopic);
-    const topic = options[Math.floor(Math.random() * options.length)];
-    const session = sessionRef.current;
-    if (session) {
-      session.currentTopic = topic;
-      void sendRoomEvent(session, "speaking_topic", {
-        userId: session.userId,
-        topic,
-      }).then((sent) => {
-        if (!sent) logError("select-topic-send", new Error("speaking_topic broadcast failed"));
-      });
-    }
-    setCurrentTopic(topic);
   }
 
   function toggleMute() {
@@ -2183,11 +2158,10 @@ export default function App() {
                     <AwraButton onClick={enableRemoteAudio}>Enable audio</AwraButton>
                   </div>
                 )}
-                <div className="rounded-md border border-white/25 p-5">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-white/60">Speaking topic</p>
-                  <p className="text-xl leading-relaxed text-white">{currentTopic}</p>
-                </div>
-                <AwraButton onClick={selectNewTopic}>New Topic</AwraButton>
+                <DiscussionPromptCard
+                  topic={getTopicForRoom(sessionRef.current?.roomId)}
+                  remainingSeconds={remainingSeconds}
+                />
                 <AwraButton onClick={toggleMute}>{muted ? "Unmute" : "Mute"}</AwraButton>
                 <AwraButton onClick={() => finishCall()}>End Call</AwraButton>
               </>
