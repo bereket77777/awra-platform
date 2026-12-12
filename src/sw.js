@@ -1,6 +1,21 @@
-import { precacheAndRoute } from "workbox-precaching";
+import { NetworkFirst } from "workbox-strategies";
+import { registerRoute } from "workbox-routing";
+import { cleanupOutdatedCaches, precacheAndRoute } from "workbox-precaching";
 
+cleanupOutdatedCaches();
+registerRoute(
+  ({ request }) => request.mode === "navigate",
+  new NetworkFirst({ cacheName: "awra-html" }),
+);
 precacheAndRoute(self.__WB_MANIFEST);
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
 
 self.addEventListener("push", (event) => {
   let payload = {};
