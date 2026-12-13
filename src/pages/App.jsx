@@ -270,6 +270,11 @@ function createCallSession(userId, initialTopic) {
     proposedRoomId: null,
     partnerUserId: null,
     roomId: null,
+    activityLogAttempted: false,
+    activityRecorded: false,
+    activityRecordedSeconds: 0,
+    speakingSessionInsertAttempted: false,
+    speakingSessionFinalizationPromise: null,
     disposed: false,
     lobbyChannel: null,
     roomChannel: null,
@@ -387,9 +392,6 @@ export default function App() {
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const audioRef = useRef(null);
   const sessionRef = useRef(null);
-  const activeSessionIdRef = useRef(null);
-  const sessionStartedAtRef = useRef(null);
-  const isFinalizingRef = useRef(false);
 
   const user = session?.user ?? null;
   const activeUserId = user?.id ?? null;
@@ -876,8 +878,6 @@ export default function App() {
     if (
       !callSession ||
       callSession.speakingSessionInsertAttempted ||
-      activeSessionIdRef.current ||
-      isFinalizingRef.current ||
       !callSession.userId ||
       !supabase
     ) {
@@ -886,7 +886,6 @@ export default function App() {
 
     callSession.speakingSessionInsertAttempted = true;
     callSession.speakingSessionStartedAt = Date.now();
-    sessionStartedAtRef.current = callSession.speakingSessionStartedAt;
     callSession.speakingSessionStartPromise = (async () => {
       try {
         const { data, error } = await supabase
@@ -904,7 +903,6 @@ export default function App() {
         if (error) throw error;
 
         callSession.speakingSessionId = data.id;
-        activeSessionIdRef.current = data.id;
         return data.id;
       } catch (error) {
         logError("speaking-session-start", error);
@@ -921,15 +919,13 @@ export default function App() {
       return callSession.speakingSessionFinalizationPromise;
     }
     if (
+      !callSession.practiceStartedAt &&
       !callSession.speakingSessionInsertAttempted &&
-      !callSession.speakingSessionId &&
-      !activeSessionIdRef.current
+      !callSession.speakingSessionId
     ) {
       return Promise.resolve(null);
     }
-    if (isFinalizingRef.current) return Promise.resolve(null);
 
-    isFinalizingRef.current = true;
     callSession.speakingSessionFinalizationPromise = (async () => {
       let sessionId = null;
       try {
@@ -955,11 +951,10 @@ export default function App() {
 
         sessionId =
           callSession.speakingSessionId ??
-          (await callSession.speakingSessionStartPromise) ??
-          activeSessionIdRef.current;
+          (await callSession.speakingSessionStartPromise);
         if (!sessionId || !supabase) return null;
 
-        const startedAt = callSession.speakingSessionStartedAt ?? sessionStartedAtRef.current;
+        const startedAt = callSession.speakingSessionStartedAt;
         const elapsedSeconds = startedAt
           ? Math.min(600, Math.max(0, Math.round((Date.now() - startedAt) / 1000)))
           : 0;
@@ -974,12 +969,6 @@ export default function App() {
       } catch (error) {
         logError("speaking-session-finish", error);
         return null;
-      } finally {
-        if (activeSessionIdRef.current === sessionId) activeSessionIdRef.current = null;
-        if (sessionStartedAtRef.current === callSession.speakingSessionStartedAt) {
-          sessionStartedAtRef.current = null;
-        }
-        isFinalizingRef.current = false;
       }
     })();
 
@@ -989,7 +978,11 @@ export default function App() {
   const finishCall = useCallback((message = "", endStatusOverride = null) => {
     const session = sessionRef.current;
     sessionRef.current = null;
-    if (session?.speakingSessionInsertAttempted || session?.speakingSessionId) {
+    if (
+      session?.practiceStartedAt ||
+      session?.speakingSessionInsertAttempted ||
+      session?.speakingSessionId
+    ) {
       const elapsedSeconds = session.speakingSessionStartedAt
         ? Math.min(
             600,
@@ -1668,10 +1661,6 @@ export default function App() {
 
   function startPractice() {
     setErrorMessage("");
-    if (isFinalizingRef.current) {
-      setErrorMessage("Finishing your previous session. Please try again in a moment.");
-      return;
-    }
     if (!activeUserId) {
       setErrorMessage("Sign in to start a practice session.");
       return;
