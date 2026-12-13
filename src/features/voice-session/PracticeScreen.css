@@ -251,6 +251,11 @@ button.awra-status-pill:hover {
   align-items: center;
   justify-content: center;
   gap: 9px;
+  min-width: 132px;
+  min-height: 30px;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
   color: var(--awra-muted);
   font-size: 13px;
 }
@@ -260,8 +265,22 @@ button.awra-status-pill:hover {
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: #35d48c;
-  box-shadow: 0 0 0 3px rgba(53, 212, 140, 0.16);
+  background: #ffffff;
+}
+
+.awra-online--unavailable .awra-online__dot {
+  background: transparent;
+  border: 1px solid currentColor;
+}
+
+.awra-online--header {
+  min-width: 84px;
+  min-height: 30px;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .awra-practice-button {

@@ -9,6 +9,7 @@ import supabase from "../lib/supabase.js";
 import { localScheduleToUtc } from "../lib/taskSchedule.js";
 import { useActivitySummary } from "../hooks/useActivitySummary.ts";
 import { useNotifications } from "../hooks/useNotifications.ts";
+import { useOnlineUsers } from "../hooks/useOnlineUsers.ts";
 
 /**
  * AWRA — this pass fixes (see chat for the full writeup):
@@ -398,6 +399,7 @@ export default function App() {
   const activeProfile = profileUserId === activeUserId ? profile : null;
   const activeProfileError = profileUserId === activeUserId ? profileError : "";
   const { activitySummary, refresh: refreshActivitySummary } = useActivitySummary(supabase, activeUserId);
+  const { onlineCount, status: onlineUsersStatus } = useOnlineUsers(supabase, activeUserId);
   const {
     notifications,
     unreadCount,
@@ -2059,6 +2061,8 @@ export default function App() {
                 */}
                 <PracticeScreen
                   user={user}
+                  onlineCount={onlineCount}
+                  onlineUsersStatus={onlineUsersStatus}
                   profile={activeProfile}
                   displayName={displayName}
                   initialLevel={userEnglishLevel}

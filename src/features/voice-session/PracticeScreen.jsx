@@ -291,6 +291,8 @@ function TasksView({
 
 export default function PracticeScreen({
   user = null,
+  onlineCount = null,
+  onlineUsersStatus = "loading",
   profile = null,
   displayName = "Speaker",
   onSignOut,
@@ -374,6 +376,23 @@ export default function PracticeScreen({
           AWRA
         </h1>
         <div className="awra-topbar__utilities">
+          <div
+            className={`awra-online awra-online--header${onlineUsersStatus === "connected" ? "" : " awra-online--unavailable"}`}
+            role="status"
+            aria-live="polite"
+            aria-label={onlineUsersStatus === "connected" && onlineCount !== null
+              ? `${onlineCount} users online`
+              : onlineUsersStatus === "loading"
+                ? "Checking online users"
+                : "Online count unavailable"}
+          >
+            <span className="awra-online__dot" aria-hidden="true" />
+            <span>{onlineUsersStatus === "connected" && onlineCount !== null
+              ? `${onlineCount} online`
+              : onlineUsersStatus === "loading"
+                ? "Syncing…"
+                : "Offline"}</span>
+          </div>
           {/* TODO: Re-enable guest flow: restore VIP and position badges in the dashboard header.
           <div className="awra-topbar__badges">
             {vip && <span className="awra-badge awra-badge--vip">VIP</span>}
@@ -470,10 +489,6 @@ export default function PracticeScreen({
               <AwraBigLogo />
               <h2 className="awra-practice__heading">Ready to practice?</h2>
               <p className="awra-practice__subtitle">{subtitle}</p>
-              <div className="awra-online">
-                <span className="awra-online__dot" aria-hidden="true" />
-                <span>14 students online</span>
-              </div>
             </section>
 
             <div className="awra-practice__action">
