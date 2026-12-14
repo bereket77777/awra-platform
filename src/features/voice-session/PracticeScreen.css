@@ -218,21 +218,6 @@
   line-height: 1.6;
 }
 
-.awra-practice__today {
-  margin: 0 0 10px;
-  padding: 11px 14px;
-  border: 1px solid var(--awra-border);
-  border-radius: 10px;
-  background: #070707;
-  color: var(--awra-muted);
-  font-size: 12px;
-}
-
-.awra-practice__today strong {
-  color: #ffffff;
-  font-weight: 600;
-}
-
 .awra-session-complete,
 .awra-practice-reminder {
   display: flex;
@@ -274,182 +259,6 @@
 }
 
 .awra-practice-reminder .awra-practice-reminder__dismiss {
-  border-color: var(--awra-border);
-  background: transparent;
-  color: #ffffff;
-}
-
-.awra-available-time__notifications,
-.awra-available-time__item,
-.awra-available-time__editor {
-  border: 1px solid var(--awra-border);
-  border-radius: 10px;
-  background: #070707;
-}
-
-.awra-available-time__notifications {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 12px;
-  margin-bottom: 20px;
-  padding: 13px;
-}
-
-.awra-available-time__notifications h3,
-.awra-available-time__heading h3 {
-  margin: 0;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 550;
-}
-
-.awra-available-time__notifications p {
-  margin: 5px 0 0;
-  color: var(--awra-muted);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.awra-available-time__notifications > button,
-.awra-available-time__heading > button,
-.awra-available-time__editor-actions button {
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid #ffffff;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #000000;
-  font-size: 10px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.awra-available-time__notifications > button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.awra-available-time__notifications > .awra-inline-error {
-  grid-column: 1 / -1;
-}
-
-.awra-available-time__heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.awra-available-time__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.awra-available-time__item {
-  padding: 11px 12px;
-}
-
-.awra-available-time__slot {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 9px;
-}
-
-.awra-available-time__toggle {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 7px;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.awra-available-time__toggle input,
-.awra-available-time__days input {
-  accent-color: #ffffff;
-}
-
-.awra-available-time__days-summary {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  color: var(--awra-muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.awra-available-time__slot-actions {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 9px;
-}
-
-.awra-available-time__editor {
-  display: grid;
-  gap: 12px;
-  margin: 8px 0;
-  padding: 12px;
-}
-
-.awra-available-time__editor fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.awra-available-time__editor legend,
-.awra-available-time__time {
-  margin-bottom: 7px;
-  color: var(--awra-muted);
-  font-size: 11px;
-}
-
-.awra-available-time__days {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px 10px;
-}
-
-.awra-available-time__days label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: #ffffff;
-  font-size: 10px;
-}
-
-.awra-available-time__time {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.awra-available-time__time input {
-  padding: 6px 8px;
-  border: 1px solid var(--awra-border);
-  border-radius: 7px;
-  background: #000000;
-  color: #ffffff;
-  color-scheme: dark;
-  font: inherit;
-}
-
-.awra-available-time__editor-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.awra-available-time__editor-actions .awra-available-time__secondary {
   border-color: var(--awra-border);
   background: transparent;
   color: #ffffff;
@@ -885,68 +694,6 @@
   opacity: 0.5;
 }
 
-.awra-notification-welcome {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-  padding: 14px;
-  border: 1px solid rgba(49, 94, 72, 0.75);
-  border-radius: 12px;
-  background: #090b09;
-}
-
-.awra-notification-welcome__copy {
-  display: grid;
-  gap: 5px;
-}
-
-.awra-notification-welcome__copy h2,
-.awra-notification-welcome__copy p {
-  margin: 0;
-}
-
-.awra-notification-welcome__copy h2 {
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.awra-notification-welcome__copy p {
-  color: var(--awra-muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.awra-notification-welcome__actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-}
-
-.awra-notification-welcome__actions button {
-  min-height: 36px;
-  padding: 0 11px;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.awra-notification-welcome__allow {
-  border: 1px solid #315e48;
-  background: #315e48;
-  color: #ffffff !important;
-}
-
-.awra-notification-welcome__dismiss {
-  border: 1px solid var(--awra-border);
-  background: transparent;
-  color: var(--awra-muted) !important;
-}
-
 .awra-task-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -993,6 +740,41 @@
 .awra-task-form__reminder input,
 .awra-task-reminder__toggle input {
   accent-color: #315e48;
+}
+
+.awra-task-notification-settings {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+.awra-task-notification-settings > span {
+  color: var(--awra-muted);
+  font-size: 9px;
+  text-align: right;
+}
+
+.awra-task-notification-settings > button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid #ffffff;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #000000;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.awra-task-notification-settings > button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.awra-task-notification-settings > .awra-inline-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: right;
 }
 
 .awra-task-form button {
@@ -1163,21 +945,8 @@
 }
 
 @media (max-width: 360px) {
-  .awra-notification-welcome {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .awra-notification-welcome__actions {
-    justify-content: flex-start;
-  }
-
-  .awra-available-time__notifications {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .awra-available-time__notifications > button {
-    justify-self: start;
+  .awra-tasks-view .awra-content-view__heading {
+    align-items: flex-start;
   }
 
   .awra-topbar__utilities {

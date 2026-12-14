@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import "./PracticeScreen.css";
-import AvailableTimeView from "../../components/AvailableTimeView.jsx";
 import ActivityView from "../../components/ActivityView.tsx";
 import NotificationsPanel from "../../components/NotificationsPanel.tsx";
 import PracticeReminderBanner from "../../components/PracticeReminderBanner.jsx";
@@ -50,15 +49,6 @@ function ActivityIcon() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
       <path d="M4 19V5m0 14h16M7 15l4-4 3 2 5-6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function ClockIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.25" />
-      <path d="M12 7v5l3 2" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
     </svg>
   );
 }
@@ -181,6 +171,13 @@ function TasksView({
   onToggleTask,
   onDeleteTask,
   onSaveTaskReminder,
+  notificationPermissionStatus,
+  notificationPermissionError,
+  requestingPracticePermission,
+  onEnablePracticeNotifications,
+  pushEnabled,
+  pushPending,
+  pushError,
   user,
   profile,
 }) {
@@ -197,6 +194,42 @@ function TasksView({
         <div>
           <h2>Tasks</h2>
           <p>{completedCount} / {tasks.length} completed</p>
+        </div>
+        <div className="awra-task-notification-settings">
+          <span role="status">
+            {notificationPermissionStatus === "granted"
+              ? "Notifications enabled"
+              : notificationPermissionStatus === "denied"
+                ? "Blocked in browser settings"
+                : notificationPermissionStatus === "unsupported"
+                  ? "Notifications unsupported"
+                  : "Notifications off"}
+          </span>
+          <button
+            type="button"
+            onClick={onEnablePracticeNotifications}
+            disabled={
+              requestingPracticePermission ||
+              pushPending ||
+              (notificationPermissionStatus === "granted" && pushEnabled) ||
+              notificationPermissionStatus === "denied" ||
+              notificationPermissionStatus === "unsupported"
+            }
+          >
+            {requestingPracticePermission
+              ? "Enabling…"
+              : pushPending
+                ? "Setting up…"
+                : notificationPermissionStatus === "granted" && pushEnabled
+                  ? "Notifications Enabled"
+                  : notificationPermissionStatus === "granted" && pushError
+                    ? "Retry Setup"
+                    : "Enable Notifications"}
+          </button>
+          {notificationPermissionError && (
+            <p className="awra-inline-error" role="alert">{notificationPermissionError}</p>
+          )}
+          {pushError && <p className="awra-inline-error" role="alert">{pushError}</p>}
         </div>
       </div>
       <form className="awra-task-form" onSubmit={onAddTask}>
@@ -308,15 +341,13 @@ export default function PracticeScreen({
   onDismissPracticeReminder,
   sessionCompletionMessage = "",
   onDismissSessionCompletion,
-  availableTimeSlots = [],
-  onAddAvailableTime,
-  onUpdateAvailableTime,
-  onDeleteAvailableTime,
   notificationPermissionStatus = "unsupported",
   notificationPermissionError = "",
-  availabilityStorageError = "",
   requestingPracticePermission = false,
   onEnablePracticeNotifications,
+  pushEnabled = false,
+  pushPending = false,
+  pushError = "",
   notifications = [],
   unreadCount = 0,
   notificationError = "",
@@ -340,29 +371,12 @@ export default function PracticeScreen({
   onToggleTask,
   onDeleteTask,
   onSaveTaskReminder,
-  pushPending = false,
-  pushError = "",
-  onEnablePush,
-  notificationPromptOpen = false,
-  onDismissNotificationPrompt,
-  onNotificationPermissionError,
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("practice");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const profileRef = useRef(null);
   const accountName = profile?.display_name || displayName;
-
-  async function handleAllowNotifications() {
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission === "granted") await onEnablePush?.();
-    } catch (error) {
-      onNotificationPermissionError?.(error);
-    } finally {
-      onDismissNotificationPrompt?.();
-    }
-  }
 
   useEffect(() => {
     function handlePointerDown(event) {
@@ -434,34 +448,6 @@ export default function PracticeScreen({
       </header>
 
       <main className="awra-practice">
-        {notificationPromptOpen && (
-          <section className="awra-notification-welcome" aria-labelledby="awra-notification-welcome-title">
-            <div className="awra-notification-welcome__copy">
-              <h2 id="awra-notification-welcome-title">Stay on track with AWRA</h2>
-              <p>
-                Allow notifications for a reminder at your scheduled daily practice goal time.
-              </p>
-            </div>
-            <div className="awra-notification-welcome__actions">
-              <button
-                type="button"
-                className="awra-notification-welcome__allow"
-                onClick={handleAllowNotifications}
-                disabled={pushPending}
-              >
-                {pushPending ? "Setting up…" : "Allow notifications"}
-              </button>
-              <button
-                type="button"
-                className="awra-notification-welcome__dismiss"
-                onClick={onDismissNotificationPrompt}
-              >
-                Not now
-              </button>
-            </div>
-          </section>
-        )}
-        {pushError && <p className="awra-inline-error" role="alert">{pushError}</p>}
         {sessionCompletionMessage && (
           <aside className="awra-session-complete" role="status" aria-live="polite">
             <p>{sessionCompletionMessage}</p>
@@ -499,18 +485,6 @@ export default function PracticeScreen({
             user={user}
             profile={profile}
           />
-        ) : activeTab === "available" ? (
-          <AvailableTimeView
-            slots={availableTimeSlots}
-            onAddSlot={onAddAvailableTime}
-            onUpdateSlot={onUpdateAvailableTime}
-            onDeleteSlot={onDeleteAvailableTime}
-            permissionStatus={notificationPermissionStatus}
-            permissionError={notificationPermissionError}
-            storageError={availabilityStorageError}
-            requestingPermission={requestingPracticePermission}
-            onEnableNotifications={onEnablePracticeNotifications}
-          />
         ) : activeTab === "tasks" ? (
           <TasksView
             tasks={tasks}
@@ -530,14 +504,18 @@ export default function PracticeScreen({
             onToggleTask={onToggleTask}
             onDeleteTask={onDeleteTask}
             onSaveTaskReminder={onSaveTaskReminder}
+            notificationPermissionStatus={notificationPermissionStatus}
+            notificationPermissionError={notificationPermissionError}
+            requestingPracticePermission={requestingPracticePermission}
+            onEnablePracticeNotifications={onEnablePracticeNotifications}
+            pushEnabled={pushEnabled}
+            pushPending={pushPending}
+            pushError={pushError}
             user={user}
             profile={profile}
           />
         ) : (
           <div className="awra-practice__content">
-            <p className="awra-practice__today" role="status" aria-live="polite">
-              Today: <strong>{todayPracticedMinutes} min{todayPracticedMinutes === 1 ? "" : "s"} practiced</strong>
-            </p>
             <section className="awra-practice__hero">
               <AwraBigLogo />
               <h2 className="awra-practice__heading">Ready to practice?</h2>
@@ -586,20 +564,6 @@ export default function PracticeScreen({
             <span>Activity</span>
           </button>
         </div>
-        <button
-          type="button"
-          className={`awra-bottom-nav__item ${activeTab === "available" && !notificationsOpen ? "is-active" : ""}`}
-          onClick={() => {
-            setActiveTab("available");
-            setNotificationsOpen(false);
-            setProfileOpen(false);
-          }}
-          aria-current={activeTab === "available" && !notificationsOpen ? "page" : undefined}
-        >
-          <span className="awra-bottom-nav__indicator" />
-          <ClockIcon />
-          <span>Available</span>
-        </button>
         <button
           type="button"
           className={`awra-bottom-nav__item ${activeTab === "tasks" && !notificationsOpen ? "is-active" : ""}`}

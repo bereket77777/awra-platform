@@ -18,6 +18,39 @@ export interface ActivitySummary {
   last_7_days: Last7DayItem[];
 }
 
+export interface ActivityLedger {
+  days: Record<string, { seconds?: number }>;
+}
+
+function getLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function roundedMinutes(seconds: number): number {
+  return seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0;
+}
+
+export function getActivityMinutesForLocalDate(
+  ledger: ActivityLedger,
+  date: Date,
+): number {
+  const dayStart = new Date(date);
+  dayStart.setHours(0, 0, 0, 0);
+  const seconds = Math.max(0, Number(ledger.days[getLocalDateKey(dayStart)]?.seconds) || 0);
+  return roundedMinutes(seconds);
+}
+
+export function getTotalActivityMinutes(ledger: ActivityLedger, fallbackMinutes = 0): number {
+  const seconds = Object.values(ledger.days).reduce(
+    (total, day) => total + Math.max(0, Number(day?.seconds) || 0),
+    0,
+  );
+  return Math.max(roundedMinutes(seconds), Math.max(0, Number(fallbackMinutes) || 0));
+}
+
 export async function logCompletedSessionMinutes(
   supabase: SupabaseClient,
   userId: string | null | undefined,

@@ -5,7 +5,11 @@ import PracticeScreen from "../features/voice-session/PracticeScreen.jsx";
 import PracticeReminderBanner from "../components/PracticeReminderBanner.jsx";
 import WelcomeOnboarding from "../features/onboarding/WelcomeOnboarding.jsx";
 import { DISCUSSION_TOPICS, getTopicForRoom } from "../data/discussionPrompts.ts";
-import { logCompletedSessionMinutes } from "../lib/activity.ts";
+import {
+  getActivityMinutesForLocalDate,
+  getTotalActivityMinutes,
+  logCompletedSessionMinutes,
+} from "../lib/activity.ts";
 import supabase from "../lib/supabase.js";
 import { localScheduleToUtc } from "../lib/taskSchedule.js";
 import { showBrowserNotification } from "../lib/browserNotifications.js";
@@ -136,32 +140,6 @@ function getLocalDateKey(date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-function getLocalDayBounds(date) {
-  const start = new Date(date);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return { start, end };
-}
-
-function getTodayActivitySeconds(data, date = new Date()) {
-  const { start, end } = getLocalDayBounds(date);
-  if (date.getTime() < start.getTime() || date.getTime() >= end.getTime()) return 0;
-  const day = data.days[getLocalDateKey(start)];
-  return Math.max(0, Number(day?.seconds) || 0);
-}
-
-function getSessionSecondsForLocalDay(startedAt, finishedAt) {
-  const { start, end } = getLocalDayBounds(finishedAt);
-  const overlapStart = Math.max(startedAt, start.getTime());
-  const overlapEnd = Math.min(finishedAt.getTime(), end.getTime());
-  return Math.max(0, Math.floor((overlapEnd - overlapStart) / 1000));
-}
-
-function getPracticeMinutes(seconds) {
-  return seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0;
 }
 
 function formatPracticeTime(minutes) {
@@ -378,7 +356,7 @@ export default function App() {
   const [sessionCompletionMessage, setSessionCompletionMessage] = useState("");
   const [pushPending, setPushPending] = useState(false);
   const [pushError, setPushError] = useState("");
-  const [notificationPromptUserId, setNotificationPromptUserId] = useState(null);
+  const [pushEnabled, setPushEnabled] = useState(false);
   const [authMode, setAuthMode] = useState("signin"); // "signin" | "signup"
   const [showAuthScreen, setShowAuthScreen] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -403,7 +381,7 @@ export default function App() {
     setSessionCompletionMessage("");
     setPushPending(false);
     setPushError("");
-    if (!userId) setNotificationPromptUserId(null);
+    setPushEnabled(false);
 
     if (!userId) {
       setProfile(null);
@@ -435,7 +413,7 @@ export default function App() {
   const activeProfileError = profileUserId === activeUserId ? profileError : "";
   const { activitySummary, refresh: refreshActivitySummary } = useActivitySummary(supabase, activeUserId);
   const { onlineCount, status: onlineUsersStatus } = useOnlineUsers(supabase, activeUserId);
-  const practiceReminders = usePracticeReminders();
+  const practiceReminders = usePracticeReminders(tasks);
   const {
     notifications,
     unreadCount,
@@ -446,22 +424,6 @@ export default function App() {
   } = useNotifications(supabase, activeUserId);
   const [activityData, setActivityData] = useState(EMPTY_ACTIVITY_DATA);
   const activityDataRef = useRef(activityData);
-
-  useEffect(() => {
-    if (!activeUserId || typeof Notification === "undefined" || Notification.permission !== "default") {
-      setNotificationPromptUserId(null);
-      return;
-    }
-
-    const storageKey = `awra_push_prompt_seen_${activeUserId}`;
-    let promptDismissed = false;
-    try {
-      promptDismissed = window.localStorage.getItem(storageKey) === "true";
-    } catch (error) {
-      logError("push-prompt-storage-read", error);
-    }
-    setNotificationPromptUserId(promptDismissed ? null : activeUserId);
-  }, [activeUserId]);
 
   const updateActivityData = useCallback((nextData) => {
     activityDataRef.current = nextData;
@@ -812,6 +774,7 @@ export default function App() {
       if (error) {
         throw new Error(`Unable to save your push subscription: ${error.message}`);
       }
+      setPushEnabled(true);
 
     } catch (error) {
       logError("push-subscription-enable", error);
@@ -821,20 +784,9 @@ export default function App() {
     }
   }
 
-  function dismissNotificationPrompt() {
-    if (activeUserId) {
-      try {
-        window.localStorage.setItem(`awra_push_prompt_seen_${activeUserId}`, "true");
-      } catch (error) {
-        logError("push-prompt-storage-write", error);
-      }
-    }
-    setNotificationPromptUserId(null);
-  }
-
-  function handleNotificationPermissionError(error) {
-    logError("push-permission-request", error);
-    setPushError(error?.message || "Unable to request notification permission.");
+  async function enableTaskNotifications() {
+    const permission = await practiceReminders.enableNotifications();
+    if (permission === "granted") await enablePushNotifications();
   }
 
   function setTaskPending(taskId, pending) {
@@ -1054,17 +1006,12 @@ export default function App() {
           ...nextData.days,
           [startDateKey]: { ...startDay, sessions: startDay.sessions + 1 },
         };
-        updateActivityData({ ...nextData, days });
+        const nextActivityData = { ...nextData, days };
+        updateActivityData(nextActivityData);
 
-        const localTodaySeconds = getTodayActivitySeconds(nextData, finishedAt);
-        const sessionTodaySeconds = getSessionSecondsForLocalDay(
-          session.practiceStartedAt,
+        const practicedTodayMinutes = getActivityMinutesForLocalDate(
+          nextActivityData,
           finishedAt,
-        );
-        const previousLocalTodaySeconds = Math.max(0, localTodaySeconds - sessionTodaySeconds);
-        const serverTodaySeconds = Math.max(0, Number(activitySummary?.today_minutes) || 0) * 60;
-        const practicedTodayMinutes = getPracticeMinutes(
-          Math.max(previousLocalTodaySeconds, serverTodaySeconds) + sessionTodaySeconds,
         );
         const completionMessage = formatPracticeTime(practicedTodayMinutes);
         setSessionCompletionMessage(completionMessage);
@@ -1082,7 +1029,7 @@ export default function App() {
     setConnectionStatus("");
     setAudioPlaybackBlocked(false);
     setErrorMessage(message);
-  }, [activitySummary?.today_minutes, finalizeSession, updateActivityData]);
+  }, [finalizeSession, updateActivityData]);
 
   function failSession(session, message, status = "disconnected") {
     if (!session || session.disposed || sessionRef.current !== session) return;
@@ -1848,17 +1795,13 @@ export default function App() {
     user?.email?.split("@")[0] ||
     "Speaker";
   const userEnglishLevel = user?.user_metadata?.english_level;
-  const todayPracticedMinutes = Math.max(
-    getPracticeMinutes(getTodayActivitySeconds(activityData, practiceReminders.checkedAt)),
-    Math.max(0, Number(activitySummary?.today_minutes) || 0),
+  const todayPracticedMinutes = getActivityMinutesForLocalDate(
+    activityData,
+    new Date(),
   );
-  const totalPracticedSeconds = Object.values(activityData.days).reduce(
-    (total, day) => total + Math.max(0, Number(day?.seconds) || 0),
-    0,
-  );
-  const totalPracticedMinutes = Math.max(
-    getPracticeMinutes(totalPracticedSeconds),
-    Math.max(0, Number(activitySummary?.total_minutes) || 0),
+  const totalPracticedMinutes = getTotalActivityMinutes(
+    activityData,
+    activitySummary?.total_minutes,
   );
   const isIdleDashboard = Boolean(user) && callState === "idle";
   const isWelcomeScreen = !authLoading && !user && !showAuthScreen;
@@ -2152,15 +2095,11 @@ export default function App() {
                   onDismissPracticeReminder={practiceReminders.dismissReminder}
                   sessionCompletionMessage={sessionCompletionMessage}
                   onDismissSessionCompletion={() => setSessionCompletionMessage("")}
-                  availableTimeSlots={practiceReminders.slots}
-                  onAddAvailableTime={practiceReminders.addSlot}
-                  onUpdateAvailableTime={practiceReminders.updateSlot}
-                  onDeleteAvailableTime={practiceReminders.deleteSlot}
                   notificationPermissionStatus={practiceReminders.permissionStatus}
                   notificationPermissionError={practiceReminders.permissionError}
-                  availabilityStorageError={practiceReminders.storageError}
                   requestingPracticePermission={practiceReminders.requestingPermission}
-                  onEnablePracticeNotifications={practiceReminders.enableNotifications}
+                  onEnablePracticeNotifications={enableTaskNotifications}
+                  pushEnabled={pushEnabled}
                   notifications={notifications}
                   unreadCount={unreadCount}
                   notificationError={notificationError}
@@ -2186,10 +2125,6 @@ export default function App() {
                   onSaveTaskReminder={saveTaskReminder}
                   pushPending={pushPending}
                   pushError={pushError}
-                  onEnablePush={enablePushNotifications}
-                  notificationPromptOpen={notificationPromptUserId === activeUserId}
-                  onDismissNotificationPrompt={dismissNotificationPrompt}
-                  onNotificationPermissionError={handleNotificationPermissionError}
                 />
               </>
             )}
