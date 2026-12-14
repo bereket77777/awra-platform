@@ -3,12 +3,12 @@ import type { ActivitySummary, Last7DayItem } from "../lib/activity";
 interface ActivityViewProps {
   activitySummary: ActivitySummary | null;
   todayPracticedMinutes?: number;
+  totalPracticedMinutes: number;
   user?: { user_metadata?: { display_name?: string } } | null;
   profile?: {
     display_name?: string;
     current_streak_days?: number;
     longest_streak_days?: number;
-    rank_tier?: string;
   } | null;
 }
 
@@ -50,13 +50,13 @@ function ActivityGraph({ data }: { data: Last7DayItem[] }) {
 export default function ActivityView({
   activitySummary,
   todayPracticedMinutes,
+  totalPracticedMinutes,
   user,
   profile,
 }: ActivityViewProps) {
   const displayName = profile?.display_name || user?.user_metadata?.display_name || "student";
   const currentStreak = activitySummary?.current_streak_days ?? profile?.current_streak_days ?? 0;
   const longestStreak = activitySummary?.longest_streak_days ?? profile?.longest_streak_days ?? 0;
-  const rankTier = activitySummary?.rank_tier ?? profile?.rank_tier ?? "—";
   const graphData = activitySummary?.last_7_days?.length
     ? activitySummary.last_7_days
     : makeEmptyWeek();
@@ -66,14 +66,13 @@ export default function ActivityView({
     ["This Month", activitySummary?.month_minutes ?? 0, "min"],
     ["Current streak", currentStreak, "days"],
     ["Longest streak", longestStreak, "days"],
-    ["Rank", rankTier, ""],
-    ["Daily goal", activitySummary?.daily_goal_minutes ?? 0, "min"],
+    ["Total", totalPracticedMinutes, "min"],
   ] as const;
 
   return (
     <section
       className="awra-content-view awra-activity-view"
-      aria-label={`Practice activity for ${displayName}, current streak ${currentStreak} days, longest streak ${longestStreak} days, rank ${rankTier}`}
+      aria-label={`Practice activity for ${displayName}, current streak ${currentStreak} days, longest streak ${longestStreak} days, total ${totalPracticedMinutes} minutes`}
     >
       <div className="awra-content-view__heading">
         <h2>Activity</h2>

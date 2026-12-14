@@ -1852,6 +1852,14 @@ export default function App() {
     getPracticeMinutes(getTodayActivitySeconds(activityData, practiceReminders.checkedAt)),
     Math.max(0, Number(activitySummary?.today_minutes) || 0),
   );
+  const totalPracticedSeconds = Object.values(activityData.days).reduce(
+    (total, day) => total + Math.max(0, Number(day?.seconds) || 0),
+    0,
+  );
+  const totalPracticedMinutes = Math.max(
+    getPracticeMinutes(totalPracticedSeconds),
+    Math.max(0, Number(activitySummary?.total_minutes) || 0),
+  );
   const isIdleDashboard = Boolean(user) && callState === "idle";
   const isWelcomeScreen = !authLoading && !user && !showAuthScreen;
   return (
@@ -2138,6 +2146,7 @@ export default function App() {
                   onPractice={startPractice}
                   activitySummary={activitySummary}
                   todayPracticedMinutes={todayPracticedMinutes}
+                  totalPracticedMinutes={totalPracticedMinutes}
                   reminders={practiceReminders.reminders}
                   onPracticeReminder={startPractice}
                   onDismissPracticeReminder={practiceReminders.dismissReminder}

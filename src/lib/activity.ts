@@ -10,6 +10,7 @@ export interface ActivitySummary {
   today_minutes: number;
   week_minutes: number;
   month_minutes: number;
+  total_minutes?: number;
   current_streak_days: number;
   longest_streak_days: number;
   rank_tier: string;

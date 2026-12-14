@@ -71,15 +71,6 @@ function TasksIcon() {
   );
 }
 
-function TrophyIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
-      <path d="M8 4h8v4.5a4 4 0 0 1-8 0V4Z" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
-      <path d="M8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 12.5V17m-3 3h6m-5-3h4m-5 3v-3h6v3" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 function AwraBigLogo() {
   return <img className="awra-big-logo" src={awra3dHero} alt="AWRA" />;
 }
@@ -311,6 +302,7 @@ export default function PracticeScreen({
   subtitle = "Find a partner for a ten-minute speaking session.",
   activitySummary = null,
   todayPracticedMinutes = 0,
+  totalPracticedMinutes = 0,
   reminders = [],
   onPracticeReminder,
   onDismissPracticeReminder,
@@ -360,7 +352,6 @@ export default function PracticeScreen({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const profileRef = useRef(null);
   const accountName = profile?.display_name || displayName;
-  const rankTier = activitySummary?.rank_tier ?? profile?.rank_tier ?? "Starter";
 
   async function handleAllowNotifications() {
     try {
@@ -402,23 +393,6 @@ export default function PracticeScreen({
           AWRA
         </h1>
         <div className="awra-topbar__utilities">
-          <div
-            className={`awra-online awra-online--header${onlineUsersStatus === "connected" ? "" : " awra-online--unavailable"}`}
-            role="status"
-            aria-live="polite"
-            aria-label={onlineUsersStatus === "connected" && onlineCount !== null
-              ? `${onlineCount} users online`
-              : onlineUsersStatus === "loading"
-                ? "Checking online users"
-                : "Online count unavailable"}
-          >
-            <span className="awra-online__dot" aria-hidden="true" />
-            <span>{onlineUsersStatus === "connected" && onlineCount !== null
-              ? `${onlineCount} online`
-              : onlineUsersStatus === "loading"
-                ? "Syncing…"
-                : "Offline"}</span>
-          </div>
           {/* TODO: Re-enable guest flow: restore VIP and position badges in the dashboard header.
           <div className="awra-topbar__badges">
             {vip && <span className="awra-badge awra-badge--vip">VIP</span>}
@@ -439,9 +413,22 @@ export default function PracticeScreen({
               </span>
             )}
           </button>
-          <div className="awra-status-pill" role="group" aria-label={`Practice rank ${rankTier}`}>
-            <TrophyIcon />
-            <span>{rankTier}</span>
+          <div
+            className={`awra-online awra-online--header${onlineUsersStatus === "connected" ? "" : " awra-online--unavailable"}`}
+            role="status"
+            aria-live="polite"
+            aria-label={onlineUsersStatus === "connected" && onlineCount !== null
+              ? `${onlineCount} users online`
+              : onlineUsersStatus === "loading"
+                ? "Checking online users"
+                : "Online count unavailable"}
+          >
+            <span className="awra-online__dot" aria-hidden="true" />
+            <span>{onlineUsersStatus === "connected" && onlineCount !== null
+              ? `${onlineCount} online`
+              : onlineUsersStatus === "loading"
+                ? "Syncing…"
+                : "Offline"}</span>
           </div>
         </div>
       </header>
@@ -508,6 +495,7 @@ export default function PracticeScreen({
           <ActivityView
             activitySummary={activitySummary}
             todayPracticedMinutes={todayPracticedMinutes}
+            totalPracticedMinutes={totalPracticedMinutes}
             user={user}
             profile={profile}
           />
