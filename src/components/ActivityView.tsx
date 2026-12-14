@@ -2,6 +2,7 @@ import type { ActivitySummary, Last7DayItem } from "../lib/activity";
 
 interface ActivityViewProps {
   activitySummary: ActivitySummary | null;
+  todayPracticedMinutes?: number;
   user?: { user_metadata?: { display_name?: string } } | null;
   profile?: {
     display_name?: string;
@@ -46,7 +47,12 @@ function ActivityGraph({ data }: { data: Last7DayItem[] }) {
   );
 }
 
-export default function ActivityView({ activitySummary, user, profile }: ActivityViewProps) {
+export default function ActivityView({
+  activitySummary,
+  todayPracticedMinutes,
+  user,
+  profile,
+}: ActivityViewProps) {
   const displayName = profile?.display_name || user?.user_metadata?.display_name || "student";
   const currentStreak = activitySummary?.current_streak_days ?? profile?.current_streak_days ?? 0;
   const longestStreak = activitySummary?.longest_streak_days ?? profile?.longest_streak_days ?? 0;
@@ -55,7 +61,7 @@ export default function ActivityView({ activitySummary, user, profile }: Activit
     ? activitySummary.last_7_days
     : makeEmptyWeek();
   const summaryCards = [
-    ["Today", activitySummary?.today_minutes ?? 0, "min"],
+    ["Today", todayPracticedMinutes ?? activitySummary?.today_minutes ?? 0, "min"],
     ["This Week", activitySummary?.week_minutes ?? 0, "min"],
     ["This Month", activitySummary?.month_minutes ?? 0, "min"],
     ["Current streak", currentStreak, "days"],

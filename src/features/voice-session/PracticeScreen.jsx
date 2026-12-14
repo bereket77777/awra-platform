@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import "./PracticeScreen.css";
+import AvailableTimeView from "../../components/AvailableTimeView.jsx";
 import ActivityView from "../../components/ActivityView.tsx";
 import NotificationsPanel from "../../components/NotificationsPanel.tsx";
+import PracticeReminderBanner from "../../components/PracticeReminderBanner.jsx";
 import awra3dHero from "../../assets/awra-3d-hero.png";
 import { utcScheduleToLocal } from "../../lib/taskSchedule.js";
 
@@ -48,6 +50,15 @@ function ActivityIcon() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
       <path d="M4 19V5m0 14h16M7 15l4-4 3 2 5-6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.25" />
+      <path d="M12 7v5l3 2" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
     </svg>
   );
 }
@@ -299,6 +310,21 @@ export default function PracticeScreen({
   onPractice,
   subtitle = "Find a partner for a ten-minute speaking session.",
   activitySummary = null,
+  todayPracticedMinutes = 0,
+  reminders = [],
+  onPracticeReminder,
+  onDismissPracticeReminder,
+  sessionCompletionMessage = "",
+  onDismissSessionCompletion,
+  availableTimeSlots = [],
+  onAddAvailableTime,
+  onUpdateAvailableTime,
+  onDeleteAvailableTime,
+  notificationPermissionStatus = "unsupported",
+  notificationPermissionError = "",
+  availabilityStorageError = "",
+  requestingPracticePermission = false,
+  onEnablePracticeNotifications,
   notifications = [],
   unreadCount = 0,
   notificationError = "",
@@ -449,6 +475,25 @@ export default function PracticeScreen({
           </section>
         )}
         {pushError && <p className="awra-inline-error" role="alert">{pushError}</p>}
+        {sessionCompletionMessage && (
+          <aside className="awra-session-complete" role="status" aria-live="polite">
+            <p>{sessionCompletionMessage}</p>
+            <button type="button" onClick={onDismissSessionCompletion} aria-label="Dismiss session summary">
+              Dismiss
+            </button>
+          </aside>
+        )}
+        {reminders.map((reminder) => (
+          <PracticeReminderBanner
+            key={reminder.id}
+            reminder={reminder}
+            onPractice={(reminderId) => {
+              onDismissPracticeReminder?.(reminderId);
+              onPracticeReminder?.();
+            }}
+            onDismiss={onDismissPracticeReminder}
+          />
+        ))}
         {notificationsOpen ? (
           <NotificationsPanel
             notifications={notifications}
@@ -460,7 +505,24 @@ export default function PracticeScreen({
             onClose={() => setNotificationsOpen(false)}
           />
         ) : activeTab === "activity" ? (
-          <ActivityView activitySummary={activitySummary} user={user} profile={profile} />
+          <ActivityView
+            activitySummary={activitySummary}
+            todayPracticedMinutes={todayPracticedMinutes}
+            user={user}
+            profile={profile}
+          />
+        ) : activeTab === "available" ? (
+          <AvailableTimeView
+            slots={availableTimeSlots}
+            onAddSlot={onAddAvailableTime}
+            onUpdateSlot={onUpdateAvailableTime}
+            onDeleteSlot={onDeleteAvailableTime}
+            permissionStatus={notificationPermissionStatus}
+            permissionError={notificationPermissionError}
+            storageError={availabilityStorageError}
+            requestingPermission={requestingPracticePermission}
+            onEnableNotifications={onEnablePracticeNotifications}
+          />
         ) : activeTab === "tasks" ? (
           <TasksView
             tasks={tasks}
@@ -485,6 +547,9 @@ export default function PracticeScreen({
           />
         ) : (
           <div className="awra-practice__content">
+            <p className="awra-practice__today" role="status" aria-live="polite">
+              Today: <strong>{todayPracticedMinutes} min{todayPracticedMinutes === 1 ? "" : "s"} practiced</strong>
+            </p>
             <section className="awra-practice__hero">
               <AwraBigLogo />
               <h2 className="awra-practice__heading">Ready to practice?</h2>
@@ -533,6 +598,20 @@ export default function PracticeScreen({
             <span>Activity</span>
           </button>
         </div>
+        <button
+          type="button"
+          className={`awra-bottom-nav__item ${activeTab === "available" && !notificationsOpen ? "is-active" : ""}`}
+          onClick={() => {
+            setActiveTab("available");
+            setNotificationsOpen(false);
+            setProfileOpen(false);
+          }}
+          aria-current={activeTab === "available" && !notificationsOpen ? "page" : undefined}
+        >
+          <span className="awra-bottom-nav__indicator" />
+          <ClockIcon />
+          <span>Available</span>
+        </button>
         <button
           type="button"
           className={`awra-bottom-nav__item ${activeTab === "tasks" && !notificationsOpen ? "is-active" : ""}`}

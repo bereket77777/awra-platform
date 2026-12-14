@@ -2,14 +2,17 @@
 import AwraButton from "../components/AwraButton.jsx";
 import DiscussionPromptCard from "../features/voice-session/DiscussionPromptCard.jsx";
 import PracticeScreen from "../features/voice-session/PracticeScreen.jsx";
+import PracticeReminderBanner from "../components/PracticeReminderBanner.jsx";
 import WelcomeOnboarding from "../features/onboarding/WelcomeOnboarding.jsx";
 import { DISCUSSION_TOPICS, getTopicForRoom } from "../data/discussionPrompts.ts";
 import { logCompletedSessionMinutes } from "../lib/activity.ts";
 import supabase from "../lib/supabase.js";
 import { localScheduleToUtc } from "../lib/taskSchedule.js";
+import { showBrowserNotification } from "../lib/browserNotifications.js";
 import { useActivitySummary } from "../hooks/useActivitySummary.ts";
 import { useNotifications } from "../hooks/useNotifications.ts";
 import { useOnlineUsers } from "../hooks/useOnlineUsers.ts";
+import { usePracticeReminders } from "../hooks/usePracticeReminders.js";
 
 /**
  * AWRA — this pass fixes (see chat for the full writeup):
@@ -133,6 +136,36 @@ function getLocalDateKey(date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function getLocalDayBounds(date) {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  return { start, end };
+}
+
+function getTodayActivitySeconds(data, date = new Date()) {
+  const { start, end } = getLocalDayBounds(date);
+  if (date.getTime() < start.getTime() || date.getTime() >= end.getTime()) return 0;
+  const day = data.days[getLocalDateKey(start)];
+  return Math.max(0, Number(day?.seconds) || 0);
+}
+
+function getSessionSecondsForLocalDay(startedAt, finishedAt) {
+  const { start, end } = getLocalDayBounds(finishedAt);
+  const overlapStart = Math.max(startedAt, start.getTime());
+  const overlapEnd = Math.min(finishedAt.getTime(), end.getTime());
+  return Math.max(0, Math.floor((overlapEnd - overlapStart) / 1000));
+}
+
+function getPracticeMinutes(seconds) {
+  return seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0;
+}
+
+function formatPracticeTime(minutes) {
+  return `Session complete — you've practiced ${minutes} min${minutes === 1 ? "" : "s"} today.`;
 }
 
 function base64UrlToUint8Array(value) {
@@ -342,6 +375,7 @@ export default function App() {
   const [taskSubmitting, setTaskSubmitting] = useState(false);
   const [taskError, setTaskError] = useState("");
   const [pendingTaskIds, setPendingTaskIds] = useState([]);
+  const [sessionCompletionMessage, setSessionCompletionMessage] = useState("");
   const [pushPending, setPushPending] = useState(false);
   const [pushError, setPushError] = useState("");
   const [notificationPromptUserId, setNotificationPromptUserId] = useState(null);
@@ -366,6 +400,7 @@ export default function App() {
     setTaskReminderEnabled(false);
     setTaskSubmitting(false);
     setPendingTaskIds([]);
+    setSessionCompletionMessage("");
     setPushPending(false);
     setPushError("");
     if (!userId) setNotificationPromptUserId(null);
@@ -400,6 +435,7 @@ export default function App() {
   const activeProfileError = profileUserId === activeUserId ? profileError : "";
   const { activitySummary, refresh: refreshActivitySummary } = useActivitySummary(supabase, activeUserId);
   const { onlineCount, status: onlineUsersStatus } = useOnlineUsers(supabase, activeUserId);
+  const practiceReminders = usePracticeReminders();
   const {
     notifications,
     unreadCount,
@@ -1001,6 +1037,7 @@ export default function App() {
         Math.floor((Date.now() - session.practiceStartedAt) / 1000),
       );
       if (durationSeconds > 0) {
+        const finishedAt = new Date();
         let nextData = activityDataRef.current;
         const unrecordedSeconds = durationSeconds - (session.activityRecordedSeconds || 0);
         if (unrecordedSeconds > 0) {
@@ -1018,6 +1055,24 @@ export default function App() {
           [startDateKey]: { ...startDay, sessions: startDay.sessions + 1 },
         };
         updateActivityData({ ...nextData, days });
+
+        const localTodaySeconds = getTodayActivitySeconds(nextData, finishedAt);
+        const sessionTodaySeconds = getSessionSecondsForLocalDay(
+          session.practiceStartedAt,
+          finishedAt,
+        );
+        const previousLocalTodaySeconds = Math.max(0, localTodaySeconds - sessionTodaySeconds);
+        const serverTodaySeconds = Math.max(0, Number(activitySummary?.today_minutes) || 0) * 60;
+        const practicedTodayMinutes = getPracticeMinutes(
+          Math.max(previousLocalTodaySeconds, serverTodaySeconds) + sessionTodaySeconds,
+        );
+        const completionMessage = formatPracticeTime(practicedTodayMinutes);
+        setSessionCompletionMessage(completionMessage);
+        void showBrowserNotification(
+          "Session complete",
+          `You've practiced ${practicedTodayMinutes} min${practicedTodayMinutes === 1 ? "" : "s"} today.`,
+          `awra-session-complete-${getLocalDateKey(finishedAt)}`,
+        );
       }
     }
     disposeSession(session, audioRef);
@@ -1027,7 +1082,7 @@ export default function App() {
     setConnectionStatus("");
     setAudioPlaybackBlocked(false);
     setErrorMessage(message);
-  }, [finalizeSession, updateActivityData]);
+  }, [activitySummary?.today_minutes, finalizeSession, updateActivityData]);
 
   function failSession(session, message, status = "disconnected") {
     if (!session || session.disposed || sessionRef.current !== session) return;
@@ -1663,6 +1718,7 @@ export default function App() {
 
   function startPractice() {
     setErrorMessage("");
+    setSessionCompletionMessage("");
     if (!activeUserId) {
       setErrorMessage("Sign in to start a practice session.");
       return;
@@ -1792,6 +1848,10 @@ export default function App() {
     user?.email?.split("@")[0] ||
     "Speaker";
   const userEnglishLevel = user?.user_metadata?.english_level;
+  const todayPracticedMinutes = Math.max(
+    getPracticeMinutes(getTodayActivitySeconds(activityData, practiceReminders.checkedAt)),
+    Math.max(0, Number(activitySummary?.today_minutes) || 0),
+  );
   const isIdleDashboard = Boolean(user) && callState === "idle";
   const isWelcomeScreen = !authLoading && !user && !showAuthScreen;
   return (
@@ -1836,7 +1896,15 @@ export default function App() {
           )}
         </header>
       )}
-
+      {user && callState !== "idle" && practiceReminders.reminders.map((reminder) => (
+        <PracticeReminderBanner
+          key={reminder.id}
+          reminder={reminder}
+          disabled
+          onPractice={startPractice}
+          onDismiss={practiceReminders.dismissReminder}
+        />
+      ))}
       <main className={isWelcomeScreen ? "" : isIdleDashboard ? "flex min-h-0 flex-1 flex-col py-0" : "my-auto py-10"}>
         {authLoading ? (
           <p role="status" aria-live="polite" className="text-sm text-white/60">Loading...</p>
@@ -2069,6 +2137,21 @@ export default function App() {
                   onSignOut={handleSignOut}
                   onPractice={startPractice}
                   activitySummary={activitySummary}
+                  todayPracticedMinutes={todayPracticedMinutes}
+                  reminders={practiceReminders.reminders}
+                  onPracticeReminder={startPractice}
+                  onDismissPracticeReminder={practiceReminders.dismissReminder}
+                  sessionCompletionMessage={sessionCompletionMessage}
+                  onDismissSessionCompletion={() => setSessionCompletionMessage("")}
+                  availableTimeSlots={practiceReminders.slots}
+                  onAddAvailableTime={practiceReminders.addSlot}
+                  onUpdateAvailableTime={practiceReminders.updateSlot}
+                  onDeleteAvailableTime={practiceReminders.deleteSlot}
+                  notificationPermissionStatus={practiceReminders.permissionStatus}
+                  notificationPermissionError={practiceReminders.permissionError}
+                  availabilityStorageError={practiceReminders.storageError}
+                  requestingPracticePermission={practiceReminders.requestingPermission}
+                  onEnablePracticeNotifications={practiceReminders.enableNotifications}
                   notifications={notifications}
                   unreadCount={unreadCount}
                   notificationError={notificationError}
