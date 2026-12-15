@@ -23,7 +23,7 @@ export default defineConfig({
       manifest: {
         name: 'AWRA',
         short_name: 'AWRA',
-        description: 'Build your speaking confidence with AWRA.',
+        description: 'A space to speak.',
         theme_color: '#000000',
         background_color: '#000000',
         display: 'standalone',
