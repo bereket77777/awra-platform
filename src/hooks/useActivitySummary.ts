@@ -51,6 +51,7 @@ export function useActivitySummary(
       }
     }
 
+    let hasSubscribed = false;
     const channel = supabase
       .channel(`activity-summary:${userId}`)
       .on(
@@ -63,12 +64,31 @@ export function useActivitySummary(
         { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` },
         () => { void loadSummary(); },
       )
-      .subscribe();
+      .subscribe((status, subscribeError) => {
+        if (!active) return;
+        if (status === "SUBSCRIBED") {
+          if (hasSubscribed) void loadSummary();
+          hasSubscribed = true;
+        } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+          console.error("[AWRA:activity-summary-realtime]", {
+            status,
+            error: subscribeError,
+          });
+        }
+      });
 
     void loadSummary();
     return () => {
       active = false;
-      void supabase.removeChannel(channel);
+      void supabase.removeChannel(channel)
+        .then((status) => {
+          if (status !== "ok") {
+            console.error("[AWRA:activity-summary-channel-remove]", { status });
+          }
+        })
+        .catch((removeError) => {
+          console.error("[AWRA:activity-summary-channel-remove]", removeError);
+        });
     };
   }, [supabase, userId]);
 

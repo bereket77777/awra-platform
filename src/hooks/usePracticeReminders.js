@@ -38,6 +38,7 @@ export function usePracticeReminders(tasks = []) {
   const [requestingPermission, setRequestingPermission] = useState(false);
   const [checkedAt, setCheckedAt] = useState(() => new Date());
   const lastNotifiedKeysRef = useRef(null);
+  const lastCheckedAtRef = useRef(null);
   if (lastNotifiedKeysRef.current === null) {
     lastNotifiedKeysRef.current = readLastNotifiedKeys();
   }
@@ -86,6 +87,8 @@ export function usePracticeReminders(tasks = []) {
       const now = new Date();
       const dateKey = getLocalDateKey(now);
       const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      const previousCheckAt = lastCheckedAtRef.current;
+      lastCheckedAtRef.current = now.getTime();
       const dueTasks = tasks.filter((task) => {
         if (
           task.id === undefined ||
@@ -100,9 +103,15 @@ export function usePracticeReminders(tasks = []) {
 
         const localSchedule = utcScheduleToLocal(task.task_date, task.scheduled_time);
         const lastNotifiedKey = `${task.id}-${dateKey}`;
+        const scheduledAt = new Date(`${localSchedule.date}T${localSchedule.time}:00`).getTime();
+        const scheduledThisMinute = localSchedule.date === dateKey && localSchedule.time === time;
+        const becameDueSinceLastCheck =
+          previousCheckAt !== null &&
+          scheduledAt > previousCheckAt &&
+          scheduledAt <= now.getTime();
         return (
           localSchedule.date === dateKey &&
-          localSchedule.time === time &&
+          (scheduledThisMinute || becameDueSinceLastCheck) &&
           !lastNotifiedKeysRef.current[lastNotifiedKey]
         );
       });
@@ -140,7 +149,13 @@ export function usePracticeReminders(tasks = []) {
 
     checkScheduledTasks();
     const intervalId = window.setInterval(checkScheduledTasks, 30_000);
-    return () => window.clearInterval(intervalId);
+    window.addEventListener("focus", checkScheduledTasks);
+    document.addEventListener("visibilitychange", checkScheduledTasks);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", checkScheduledTasks);
+      document.removeEventListener("visibilitychange", checkScheduledTasks);
+    };
   }, [tasks]);
 
   return {

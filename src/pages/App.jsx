@@ -124,6 +124,7 @@ const rtcConfiguration = { iceServers, iceCandidatePoolSize: 4 };
 const MATCH_PROPOSAL_TIMEOUT_MS = 4000;
 const SEARCH_TIMEOUT_MS = 45000;
 const ICE_DISCONNECT_GRACE_MS = 2500;
+const PARTNER_DISCONNECT_GRACE_MS = 5000;
 const ICE_CONNECT_TIMEOUT_MS = 20000;
 const ICE_RESTART_TIMEOUT_MS = 12000;
 const PARTNER_JOIN_TIMEOUT_MS = 10000;
@@ -166,7 +167,24 @@ function readActivityData(userId) {
     ) {
       throw new Error("Stored practice activity has an invalid format.");
     }
-    return { days: data.days };
+    const days = Object.fromEntries(
+      Object.entries(data.days).map(([dateKey, value]) => {
+        const day = value && typeof value === "object" ? value : {};
+        const storedSeconds = Number(day.seconds);
+        const storedSessions = Number(day.sessions);
+        return [
+          dateKey,
+          {
+            ...day,
+            seconds: Number.isFinite(storedSeconds) ? Math.max(0, storedSeconds) : 0,
+            sessions: Number.isFinite(storedSessions)
+              ? Math.max(0, Math.floor(storedSessions))
+              : 0,
+          },
+        ];
+      }),
+    );
+    return { days };
   } catch (error) {
     logError("activity-storage-read", error);
     return EMPTY_ACTIVITY_DATA;
@@ -182,6 +200,14 @@ function writeActivityData(userId, data) {
 }
 
 function addActivitySeconds(data, timestamp, durationSeconds) {
+  if (
+    !Number.isFinite(timestamp) ||
+    !Number.isFinite(durationSeconds) ||
+    durationSeconds <= 0
+  ) {
+    return data;
+  }
+
   const days = { ...data.days };
   let cursor = timestamp;
   let remaining = durationSeconds;
@@ -194,7 +220,11 @@ function addActivitySeconds(data, timestamp, durationSeconds) {
     const secondsInDate = Math.max(1, Math.ceil((nextMidnight.getTime() - cursor) / 1000));
     const seconds = Math.min(remaining, secondsInDate);
     const day = days[dateKey] || { seconds: 0, sessions: 0 };
-    days[dateKey] = { ...day, seconds: day.seconds + seconds };
+    const storedSeconds = Number(day.seconds);
+    days[dateKey] = {
+      ...day,
+      seconds: (Number.isFinite(storedSeconds) ? Math.max(0, storedSeconds) : 0) + seconds,
+    };
     cursor += seconds * 1000;
     remaining -= seconds;
   }
@@ -228,7 +258,18 @@ function getOrCreateGuestId() {
 */
 
 function removeChannel(channel) {
-  if (channel && supabase) void supabase.removeChannel(channel);
+  if (!channel || !supabase) return;
+  try {
+    void supabase.removeChannel(channel)
+      .then((status) => {
+        if (status !== "ok") {
+          logError("channel-remove", { channel: channel.topic, status });
+        }
+      })
+      .catch((error) => logError("channel-remove", error));
+  } catch (error) {
+    logError("channel-remove", error);
+  }
 }
 
 async function sendChannelEvent(channel, subscribed, event, payload) {
@@ -266,9 +307,15 @@ function enqueueSignal(session, task) {
 }
 
 // --- Generic per-session timeout tracking --------------------------------
+function createUniqueId() {
+  return globalThis.crypto?.randomUUID?.() ??
+    `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 function createCallSession(userId, initialTopic) {
   return {
     userId,
+    matchSessionId: createUniqueId(),
     currentTopic: initialTopic,
     pendingLocalCandidates: [],
     pendingRemoteCandidates: [],
@@ -279,12 +326,15 @@ function createCallSession(userId, initialTopic) {
     partnerSeen: false,
     matchState: "waiting", // "waiting" | "proposed" | "matched"
     proposedPartner: null,
+    proposedPartnerSessionId: null,
     proposedRoomId: null,
     partnerUserId: null,
+    partnerSessionId: null,
     roomId: null,
     activityLogAttempted: false,
     activityRecorded: false,
     activityRecordedSeconds: 0,
+    finishStarted: false,
     speakingSessionInsertAttempted: false,
     speakingSessionFinalizationPromise: null,
     disposed: false,
@@ -329,10 +379,29 @@ function disposeSession(session, audioRef) {
     session.peerConnection.oniceconnectionstatechange = null;
     session.peerConnection.onsignalingstatechange = null;
     session.peerConnection.onnegotiationneeded = null;
-    session.peerConnection.close();
+    try {
+      session.peerConnection.close();
+    } catch (error) {
+      logError("peer-connection-close", error);
+    }
   }
-  session.localStream?.getTracks().forEach((track) => track.stop());
-  if (audioRef.current) audioRef.current.srcObject = null;
+  try {
+    session.localStream?.getTracks().forEach((track) => {
+      try {
+        track.onended = null;
+        track.stop();
+      } catch (error) {
+        logError("local-media-stop", error);
+      }
+    });
+  } catch (error) {
+    logError("local-media-stop", error);
+  }
+  try {
+    if (audioRef.current) audioRef.current.srcObject = null;
+  } catch (error) {
+    logError("remote-audio-cleanup", error);
+  }
   removeChannel(session.lobbyChannel);
   removeChannel(session.roomChannel);
 }
@@ -422,20 +491,89 @@ export default function App() {
     markNotificationRead,
     markAllNotificationsRead,
   } = useNotifications(supabase, activeUserId);
-  const [activityData, setActivityData] = useState(EMPTY_ACTIVITY_DATA);
-  const activityDataRef = useRef(activityData);
+  const activityDataByUserRef = useRef(new Map());
+  const [activityDataState, setActivityDataState] = useState(() => ({
+    userId: activeUserId,
+    data: activeUserId ? readActivityData(activeUserId) : EMPTY_ACTIVITY_DATA,
+  }));
+  if (
+    activityDataState.userId &&
+    !activityDataByUserRef.current.has(activityDataState.userId)
+  ) {
+    activityDataByUserRef.current.set(activityDataState.userId, activityDataState.data);
+  }
+  const getActivityDataForUser = useCallback((userId) => {
+    if (!userId) return EMPTY_ACTIVITY_DATA;
+    const cachedData = activityDataByUserRef.current.get(userId);
+    if (cachedData) return cachedData;
+    const storedData = readActivityData(userId);
+    activityDataByUserRef.current.set(userId, storedData);
+    return storedData;
+  }, []);
+  const activityData = activityDataState.userId === activeUserId
+    ? activityDataState.data
+    : getActivityDataForUser(activeUserId);
 
-  const updateActivityData = useCallback((nextData) => {
-    activityDataRef.current = nextData;
-    setActivityData(nextData);
-    if (activeUserId) writeActivityData(activeUserId, nextData);
+  const updateActivityData = useCallback((
+    nextData,
+    userId = activeUserId,
+    updateReactState = true,
+  ) => {
+    if (!userId) return;
+    activityDataByUserRef.current.set(userId, nextData);
+    if (updateReactState) setActivityDataState({ userId, data: nextData });
+    writeActivityData(userId, nextData);
   }, [activeUserId]);
+  const recordSessionActivity = useCallback((callSession, updateUi = true) => {
+    if (
+      !callSession?.practiceStartedAt ||
+      callSession.activityRecorded
+    ) return;
+    callSession.activityRecorded = true;
 
-  useEffect(() => {
-    const storedActivity = activeUserId ? readActivityData(activeUserId) : EMPTY_ACTIVITY_DATA;
-    activityDataRef.current = storedActivity;
-    setActivityData(storedActivity);
-  }, [activeUserId]);
+    const finishedAt = new Date();
+    const durationSeconds = Math.min(
+      600,
+      Math.max(0, Math.floor((finishedAt.getTime() - callSession.practiceStartedAt) / 1000)),
+    );
+    if (durationSeconds <= 0) return;
+
+    let nextData = getActivityDataForUser(callSession.userId);
+    const unrecordedSeconds = durationSeconds - (callSession.activityRecordedSeconds || 0);
+    if (unrecordedSeconds > 0) {
+      nextData = addActivitySeconds(
+        nextData,
+        callSession.practiceStartedAt + (callSession.activityRecordedSeconds || 0) * 1000,
+        unrecordedSeconds,
+      );
+    }
+
+    const startDateKey = getLocalDateKey(new Date(callSession.practiceStartedAt));
+    const startDay = nextData.days[startDateKey] || { seconds: 0, sessions: 0 };
+    const storedSessions = Number(startDay.sessions);
+    const days = {
+      ...nextData.days,
+      [startDateKey]: {
+        ...startDay,
+        sessions: (Number.isFinite(storedSessions) ? Math.max(0, storedSessions) : 0) + 1,
+      },
+    };
+    const nextActivityData = { ...nextData, days };
+    const showCompletion = updateUi && activeUserId === callSession.userId;
+    updateActivityData(nextActivityData, callSession.userId, showCompletion);
+
+    if (!showCompletion) return;
+    const practicedTodayMinutes = getActivityMinutesForLocalDate(
+      nextActivityData,
+      finishedAt,
+    );
+    setSessionCompletionMessage(formatPracticeTime(practicedTodayMinutes));
+    void showBrowserNotification(
+      "Session complete",
+      `You've practiced ${practicedTodayMinutes} min${practicedTodayMinutes === 1 ? "" : "s"} today.`,
+      `awra-session-complete-${getLocalDateKey(finishedAt)}`,
+    );
+  }, [activeUserId, getActivityDataForUser, updateActivityData]);
 
   // Keep the auth callback synchronous; load profile data in a separate effect.
   useEffect(() => {
@@ -471,13 +609,16 @@ export default function App() {
         ]);
         if (error) throw error;
         if (active && !authEventReceived) {
-          activitySummaryUserIdRef.current = data.session?.user?.id ?? null;
+          const nextUserId = data.session?.user?.id ?? null;
+          activitySummaryUserIdRef.current = nextUserId;
+          resetUserScopedState(nextUserId);
           setSession(data.session);
         }
       } catch (error) {
         if (active) logError("get-session", error);
         if (active && !authEventReceived) {
           activitySummaryUserIdRef.current = null;
+          resetUserScopedState();
           setSession(null);
           setAuthError(error?.message || "Unable to load your session. Please try again.");
         }
@@ -501,10 +642,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
 
-    setProfile(null);
-    setProfileError("");
     if (!activeUserId || !supabase) {
-      setProfileUserId(null);
       return undefined;
     }
 
@@ -546,13 +684,7 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    if (!activeUserId || !supabase) {
-      setTasks([]);
-      setTasksLoading(false);
-      return undefined;
-    }
-
-    setTasksLoading(true);
+    if (!activeUserId || !supabase) return undefined;
     async function loadTasks() {
       try {
         const { data, error } = await supabase
@@ -967,6 +1099,8 @@ export default function App() {
 
   const finishCall = useCallback((message = "", endStatusOverride = null) => {
     const session = sessionRef.current;
+    if (!session || session.finishStarted) return;
+    session.finishStarted = true;
     sessionRef.current = null;
     if (
       session?.practiceStartedAt ||
@@ -982,46 +1116,7 @@ export default function App() {
       const endStatus = endStatusOverride ?? (elapsedSeconds >= 600 ? "completed" : "cancelled");
       void finalizeSession(endStatus, session);
     }
-    if (session?.practiceStartedAt && !session.activityRecorded) {
-      session.activityRecorded = true;
-      const durationSeconds = Math.min(
-        600,
-        Math.floor((Date.now() - session.practiceStartedAt) / 1000),
-      );
-      if (durationSeconds > 0) {
-        const finishedAt = new Date();
-        let nextData = activityDataRef.current;
-        const unrecordedSeconds = durationSeconds - (session.activityRecordedSeconds || 0);
-        if (unrecordedSeconds > 0) {
-          nextData = addActivitySeconds(
-            nextData,
-            session.practiceStartedAt + (session.activityRecordedSeconds || 0) * 1000,
-            unrecordedSeconds,
-          );
-        }
-
-        const startDateKey = getLocalDateKey(new Date(session.practiceStartedAt));
-        const startDay = nextData.days[startDateKey] || { seconds: 0, sessions: 0 };
-        const days = {
-          ...nextData.days,
-          [startDateKey]: { ...startDay, sessions: startDay.sessions + 1 },
-        };
-        const nextActivityData = { ...nextData, days };
-        updateActivityData(nextActivityData);
-
-        const practicedTodayMinutes = getActivityMinutesForLocalDate(
-          nextActivityData,
-          finishedAt,
-        );
-        const completionMessage = formatPracticeTime(practicedTodayMinutes);
-        setSessionCompletionMessage(completionMessage);
-        void showBrowserNotification(
-          "Session complete",
-          `You've practiced ${practicedTodayMinutes} min${practicedTodayMinutes === 1 ? "" : "s"} today.`,
-          `awra-session-complete-${getLocalDateKey(finishedAt)}`,
-        );
-      }
-    }
+    recordSessionActivity(session);
     disposeSession(session, audioRef);
     setCallState("idle");
     setRemainingSeconds(600);
@@ -1029,12 +1124,29 @@ export default function App() {
     setConnectionStatus("");
     setAudioPlaybackBlocked(false);
     setErrorMessage(message);
-  }, [finalizeSession, updateActivityData]);
+  }, [finalizeSession, recordSessionActivity]);
 
   function failSession(session, message, status = "disconnected") {
     if (!session || session.disposed || sessionRef.current !== session) return;
     finishCall(message, status);
   }
+
+  const finishCallRef = useRef(finishCall);
+  const finalizeSessionRef = useRef(finalizeSession);
+  const recordSessionActivityRef = useRef(recordSessionActivity);
+  useEffect(() => {
+    finishCallRef.current = finishCall;
+    finalizeSessionRef.current = finalizeSession;
+    recordSessionActivityRef.current = recordSessionActivity;
+  }, [finishCall, finalizeSession, recordSessionActivity]);
+
+  useEffect(() => {
+    const handlePageHide = () => {
+      if (sessionRef.current) finishCallRef.current("", "disconnected");
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    return () => window.removeEventListener("pagehide", handlePageHide);
+  }, []);
 
   useEffect(() => {
     const live = sessionRef.current;
@@ -1176,53 +1288,67 @@ export default function App() {
   useEffect(() => {
     if (callState !== "connected") return undefined;
 
-    const intervalId = window.setInterval(() => {
-      setRemainingSeconds((seconds) => Math.max(seconds - 1, 0));
+    const syncCallTimer = () => {
       const session = sessionRef.current;
-      if (session?.practiceStartedAt) {
-        const elapsedSeconds = Math.min(
-          600,
-          Math.floor((Date.now() - session.practiceStartedAt) / 1000),
-        );
-        const recordedSeconds = session.activityRecordedSeconds || 0;
-        const unrecordedSeconds = elapsedSeconds - recordedSeconds;
-        if (unrecordedSeconds >= 60) {
-          updateActivityData(
-            addActivitySeconds(
-              activityDataRef.current,
-              session.practiceStartedAt + recordedSeconds * 1000,
-              unrecordedSeconds,
-            ),
-          );
-          session.activityRecordedSeconds = elapsedSeconds;
-        }
-      }
-    }, 1000);
-    return () => window.clearInterval(intervalId);
-  }, [callState, updateActivityData]);
+      if (!session?.practiceStartedAt) return;
 
-  useEffect(() => {
-    if (callState === "connected" && remainingSeconds === 0) {
-      finishCall("Your 10-minute practice session has ended.", "completed");
-    }
-  }, [callState, remainingSeconds, finishCall]);
+      const elapsedSeconds = Math.min(
+        600,
+        Math.max(0, Math.floor((Date.now() - session.practiceStartedAt) / 1000)),
+      );
+      setRemainingSeconds(600 - elapsedSeconds);
+      if (elapsedSeconds >= 600) {
+        finishCall("Your 10-minute practice session has ended.", "completed");
+        return;
+      }
+
+      const recordedSeconds = session.activityRecordedSeconds || 0;
+      const unrecordedSeconds = elapsedSeconds - recordedSeconds;
+      if (unrecordedSeconds >= 60) {
+        updateActivityData(
+          addActivitySeconds(
+            getActivityDataForUser(session.userId),
+            session.practiceStartedAt + recordedSeconds * 1000,
+            unrecordedSeconds,
+          ),
+          session.userId,
+        );
+        session.activityRecordedSeconds = elapsedSeconds;
+      }
+    };
+    const intervalId = window.setInterval(syncCallTimer, 1000);
+    document.addEventListener("visibilitychange", syncCallTimer);
+    window.addEventListener("focus", syncCallTimer);
+    window.addEventListener("pageshow", syncCallTimer);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", syncCallTimer);
+      window.removeEventListener("focus", syncCallTimer);
+      window.removeEventListener("pageshow", syncCallTimer);
+    };
+  }, [callState, finishCall, getActivityDataForUser, updateActivityData]);
 
   useEffect(
     () => () => {
       const session = sessionRef.current;
       sessionRef.current = null;
-      if (session) void finalizeSession("disconnected", session);
+      if (session && !session.finishStarted) {
+        session.finishStarted = true;
+        recordSessionActivityRef.current(session, false);
+        void finalizeSessionRef.current("disconnected", session);
+      }
       disposeSession(session, audioRef);
     },
-    [finalizeSession],
+    [],
   );
 
   const formattedTime = `${String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:${String(
     remainingSeconds % 60,
   ).padStart(2, "0")}`;
 
-  async function startRoom(session, partnerUserId, roomId) {
+  async function startRoom(session, partnerUserId, partnerSessionId, roomId) {
     session.partnerUserId = partnerUserId;
+    session.partnerSessionId = partnerSessionId;
     session.roomId = roomId;
     session.currentTopic = getTopicForRoom(roomId).title;
     let roomSubscribeFailure = "";
@@ -1245,6 +1371,11 @@ export default function App() {
       const peerConnection = new RTCPeerConnection(rtcConfiguration);
       session.peerConnection = peerConnection;
       session.localStream.getTracks().forEach((track) => {
+        track.onended = () => {
+          if (!session.disposed) {
+            failSession(session, "Your microphone disconnected. Reconnect it and try again.");
+          }
+        };
         peerConnection.addTrack(track, session.localStream);
       });
 
@@ -1267,11 +1398,16 @@ export default function App() {
       }
 
       peerConnection.ontrack = (event) => {
-        if (!audioRef.current) return;
+        if (session.disposed || sessionRef.current !== session || !audioRef.current) return;
         audioRef.current.srcObject = event.streams[0] ?? new MediaStream([event.track]);
         void audioRef.current.play()
-          .then(() => setAudioPlaybackBlocked(false))
+          .then(() => {
+            if (!session.disposed && sessionRef.current === session) {
+              setAudioPlaybackBlocked(false);
+            }
+          })
           .catch((error) => {
+            if (session.disposed || sessionRef.current !== session) return;
             logError("remote-audio-play", error);
             setAudioPlaybackBlocked(true);
           });
@@ -1394,6 +1530,8 @@ export default function App() {
             restartIceAfterFailure();
           } else if (peerConnection.iceConnectionState === "failed") {
             restartIceAfterFailure(true);
+          } else if (state === "failed") {
+            failSession(session, "The voice connection was lost. Please try again.");
           }
         }
 
@@ -1441,10 +1579,21 @@ export default function App() {
       const roomChannel = supabase.channel(`awra-room-${roomId}`, {
         config: {
           broadcast: { self: false },
-          presence: { key: session.userId },
+          presence: { key: session.matchSessionId },
         },
       });
       session.roomChannel = roomChannel;
+      let hasJoinedRoom = false;
+
+      function trackRoomPresence() {
+        return roomChannel.track({
+          userId: session.userId,
+          sessionId: session.matchSessionId,
+        }).then((status) => {
+          if (status !== "ok") throw new Error("Unable to join the voice room.");
+          hasJoinedRoom = true;
+        });
+      }
 
       async function applyRemoteDescription(description) {
         await peerConnection.setRemoteDescription(description);
@@ -1515,16 +1664,32 @@ export default function App() {
         .on("presence", { event: "sync" }, () => {
           const participants = Object.values(roomChannel.presenceState()).flat();
           const partnerIsPresent = participants.some(
-            (participant) => participant.userId === partnerUserId,
+            (participant) => (
+              participant.userId === partnerUserId &&
+              participant.sessionId === partnerSessionId
+            ),
           );
 
           if (!partnerIsPresent) {
             if (session.partnerSeen) {
-              failSession(session, "Your partner disconnected.");
+              setConnectionStatus("Connection interrupted. Reconnecting…");
+              setSessionTimeout(session, "partnerDisconnect", () => {
+                const currentParticipants = Object.values(roomChannel.presenceState()).flat();
+                const partnerStillPresent = currentParticipants.some(
+                  (participant) => (
+                    participant.userId === partnerUserId &&
+                    participant.sessionId === partnerSessionId
+                  ),
+                );
+                if (!partnerStillPresent) {
+                  failSession(session, "Your partner disconnected.");
+                }
+              }, PARTNER_DISCONNECT_GRACE_MS);
             }
             return;
           }
 
+          clearSessionTimeout(session, "partnerDisconnect");
           if (!session.partnerSeen) {
             session.partnerSeen = true;
             clearSessionTimeout(session, "partnerJoin");
@@ -1551,10 +1716,22 @@ export default function App() {
       let initialSubscribeSettled = false;
       await new Promise((resolve, reject) => {
         roomChannel.subscribe((status, err) => {
-          if (session.disposed) return;
+          if (session.disposed) {
+            if (!initialSubscribeSettled) {
+              initialSubscribeSettled = true;
+              reject(new Error("The call ended before the voice room connected."));
+            }
+            return;
+          }
 
           if (status === "SUBSCRIBED") {
             session.roomSubscribed = true;
+            if (hasJoinedRoom) {
+              void trackRoomPresence().catch((error) => {
+                logError("room-presence-track", error);
+                failSession(session, "Lost connection to the voice room. Please try again.");
+              });
+            }
             const candidates = session.pendingLocalCandidates.splice(0);
             candidates.forEach((candidate) => {
               void sendRoomEvent(session, "webrtc_ice_candidate", {
@@ -1587,10 +1764,7 @@ export default function App() {
       });
       if (sessionRef.current !== session || session.disposed) return;
 
-      const trackStatus = await roomChannel.track({
-        userId: session.userId,
-      });
-      if (trackStatus !== "ok") throw new Error("Unable to join the voice room.");
+      await trackRoomPresence();
 
       removeChannel(session.lobbyChannel);
       session.lobbyChannel = null;
@@ -1601,6 +1775,7 @@ export default function App() {
         }
       }, PARTNER_JOIN_TIMEOUT_MS);
     } catch (error) {
+      if (session.disposed) return;
       logError("start-room", error);
       const message =
         roomSubscribeFailure
@@ -1609,17 +1784,22 @@ export default function App() {
             ? "Microphone access was denied. Allow microphone access in your browser and try again."
             : error?.name === "NotFoundError"
               ? "No microphone was found. Connect a microphone and try again."
+              : error?.name === "NotReadableError"
+                ? "The microphone could not be started. Close other apps using it and try again."
               : "Couldn't connect to the voice room. Please try again.";
       failSession(session, message);
     }
   }
 
   async function enableRemoteAudio() {
-    if (!audioRef.current?.srcObject) return;
+    const session = sessionRef.current;
+    if (!session || session.disposed || !audioRef.current?.srcObject) return;
     try {
       await audioRef.current.play();
+      if (session.disposed || sessionRef.current !== session) return;
       setAudioPlaybackBlocked(false);
     } catch (error) {
+      if (session.disposed || sessionRef.current !== session) return;
       logError("remote-audio-play", error);
       setAudioPlaybackBlocked(true);
     }
@@ -1628,29 +1808,39 @@ export default function App() {
   function evaluateMatch(session, lobbyChannel) {
     if (session.disposed || session.matchState !== "waiting") return;
 
-    const waitingUsers = [
-      ...new Set(
+    const waitingSessions = [
+      ...new Map(
         Object.values(lobbyChannel.presenceState())
           .flat()
-          .filter((presence) => presence.status === "waiting")
-          .map((presence) => presence.userId),
-      ),
-    ].sort();
+          .filter((presence) => (
+            presence.status === "waiting" &&
+            presence.userId &&
+            presence.sessionId
+          ))
+          .map((presence) => [
+            presence.sessionId,
+            { userId: presence.userId, sessionId: presence.sessionId },
+          ]),
+      ).values(),
+    ].sort((left, right) => left.sessionId.localeCompare(right.sessionId));
 
-    if (waitingUsers.length < 2) return;
-    if (waitingUsers[0] !== session.userId) return;
+    if (waitingSessions.length < 2) return;
+    if (waitingSessions[0].sessionId !== session.matchSessionId) return;
 
-    const partnerUserId = waitingUsers[1];
-    if (partnerUserId === session.userId) return;
+    const partner = waitingSessions.find((candidate) => candidate.userId !== session.userId);
+    if (!partner) return;
 
-    const roomId = `${[session.userId, partnerUserId].sort().join("-")}-${crypto.randomUUID()}`;
+    const roomId = `${[session.userId, partner.userId].sort().join("-")}-${createUniqueId()}`;
     session.matchState = "proposed";
-    session.proposedPartner = partnerUserId;
+    session.proposedPartner = partner.userId;
+    session.proposedPartnerSessionId = partner.sessionId;
     session.proposedRoomId = roomId;
 
     void sendLobbyEvent(session, "match_offer", {
       from: session.userId,
-      to: partnerUserId,
+      fromSessionId: session.matchSessionId,
+      to: partner.userId,
+      toSessionId: partner.sessionId,
       roomId,
     });
 
@@ -1658,6 +1848,7 @@ export default function App() {
       if (session.disposed || session.matchState !== "proposed") return;
       session.matchState = "waiting";
       session.proposedPartner = null;
+      session.proposedPartnerSessionId = null;
       session.proposedRoomId = null;
       evaluateMatch(session, lobbyChannel);
     }, MATCH_PROPOSAL_TIMEOUT_MS);
@@ -1692,21 +1883,31 @@ export default function App() {
     }, SEARCH_TIMEOUT_MS);
 
     const lobbyChannel = supabase.channel("awra-matchmaking", {
-      config: { broadcast: { self: false }, presence: { key: activeUserId } },
+      config: { broadcast: { self: false }, presence: { key: session.matchSessionId } },
     });
     session.lobbyChannel = lobbyChannel;
 
-    function commitMatch(partnerUserId, roomId) {
+    function commitMatch(partnerUserId, partnerSessionId, roomId) {
       if (session.disposed || session.matchState === "matched") return;
       clearSessionTimeout(session, "propose");
       session.matchState = "matched";
+      session.partnerSessionId = partnerSessionId;
       void lobbyChannel.track({
         userId: activeUserId,
+        sessionId: session.matchSessionId,
         status: "matched",
+      }).then((status) => {
+        if (session.disposed || status === "ok") return;
+        logError("lobby-track-matched", { status });
+        failSession(session, "Couldn't update your waiting-room status. Please try again.");
+      }).catch((error) => {
+        if (session.disposed) return;
+        logError("lobby-track-matched", error);
+        failSession(session, "Couldn't update your waiting-room status. Please try again.");
       });
       setCallState("connecting");
       setConnectionStatus("Setting up your call…");
-      void startRoom(session, partnerUserId, roomId);
+      void startRoom(session, partnerUserId, partnerSessionId, roomId);
     }
 
     lobbyChannel
@@ -1714,39 +1915,65 @@ export default function App() {
         evaluateMatch(session, lobbyChannel);
       })
       .on("broadcast", { event: "match_offer" }, ({ payload }) => {
-        if (session.disposed || payload?.to !== session.userId || !payload?.from || !payload?.roomId) return;
+        if (
+          session.disposed ||
+          payload?.to !== session.userId ||
+          payload?.toSessionId !== session.matchSessionId ||
+          !payload?.from ||
+          !payload?.fromSessionId ||
+          !payload?.roomId
+        ) return;
 
         if (session.matchState !== "waiting") {
-          void sendLobbyEvent(session, "match_busy", { from: session.userId, to: payload.from });
+          void sendLobbyEvent(session, "match_busy", {
+            from: session.userId,
+            fromSessionId: session.matchSessionId,
+            to: payload.from,
+            toSessionId: payload.fromSessionId,
+            roomId: payload.roomId,
+          });
           return;
         }
 
-        commitMatch(payload.from, payload.roomId);
-        void sendLobbyEvent(session, "match_accept", { from: session.userId, to: payload.from });
+        commitMatch(payload.from, payload.fromSessionId, payload.roomId);
+        void sendLobbyEvent(session, "match_accept", {
+          from: session.userId,
+          fromSessionId: session.matchSessionId,
+          to: payload.from,
+          toSessionId: payload.fromSessionId,
+          roomId: payload.roomId,
+        });
       })
       .on("broadcast", { event: "match_accept" }, ({ payload }) => {
         if (
           session.disposed ||
           payload?.to !== session.userId ||
+          payload?.toSessionId !== session.matchSessionId ||
           session.matchState !== "proposed" ||
-          payload?.from !== session.proposedPartner
+          payload?.from !== session.proposedPartner ||
+          payload?.fromSessionId !== session.proposedPartnerSessionId ||
+          payload?.roomId !== session.proposedRoomId
         ) {
           return;
         }
-        commitMatch(payload.from, session.proposedRoomId);
+        commitMatch(payload.from, payload.fromSessionId, session.proposedRoomId);
       })
       .on("broadcast", { event: "match_busy" }, ({ payload }) => {
         if (
           session.disposed ||
           payload?.to !== session.userId ||
+          payload?.toSessionId !== session.matchSessionId ||
           session.matchState !== "proposed" ||
-          payload?.from !== session.proposedPartner
+          payload?.from !== session.proposedPartner ||
+          payload?.fromSessionId !== session.proposedPartnerSessionId ||
+          payload?.roomId !== session.proposedRoomId
         ) {
           return;
         }
         clearSessionTimeout(session, "propose");
         session.matchState = "waiting";
         session.proposedPartner = null;
+        session.proposedPartnerSessionId = null;
         session.proposedRoomId = null;
         evaluateMatch(session, lobbyChannel);
       });
@@ -1756,10 +1983,16 @@ export default function App() {
       if (status === "SUBSCRIBED") {
         session.lobbySubscribed = true;
         void lobbyChannel
-          .track({ userId: activeUserId, status: "waiting" })
+          .track({
+            userId: activeUserId,
+            sessionId: session.matchSessionId,
+            status: session.matchState === "matched" ? "matched" : "waiting",
+          })
           .then((result) => {
             if (result !== "ok") {
               failSession(session, "Couldn't join the waiting room. Please try again.");
+            } else if (session.matchState === "waiting") {
+              evaluateMatch(session, lobbyChannel);
             }
           })
           .catch((error) => {

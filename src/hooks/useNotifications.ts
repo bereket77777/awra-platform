@@ -137,6 +137,7 @@ export function useNotifications(
       }
     }
 
+    let hasSubscribed = false;
     const channel = supabase
       .channel(`notifications:${userId}`)
       .on(
@@ -184,12 +185,28 @@ export function useNotifications(
           }
         },
       )
-      .subscribe();
+      .subscribe((status, subscribeError) => {
+        if (!active) return;
+        if (status === "SUBSCRIBED") {
+          if (hasSubscribed) void loadRecent();
+          hasSubscribed = true;
+        } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+          console.error("[AWRA:notifications-realtime]", { status, error: subscribeError });
+        }
+      });
 
     void loadRecent();
     return () => {
       active = false;
-      void supabase.removeChannel(channel);
+      void supabase.removeChannel(channel)
+        .then((status) => {
+          if (status !== "ok") {
+            console.error("[AWRA:notifications-channel-remove]", { status });
+          }
+        })
+        .catch((removeError) => {
+          console.error("[AWRA:notifications-channel-remove]", removeError);
+        });
     };
   }, [supabase, updateState, userId]);
 

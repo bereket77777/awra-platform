@@ -73,6 +73,11 @@ export function useOnlineUsers(
     return () => {
       active = false;
       void channel.untrack()
+        .then((trackStatus) => {
+          if (trackStatus !== "ok") {
+            console.error("[AWRA:online-presence-untrack]", { status: trackStatus });
+          }
+        })
         .catch((error) => {
           console.error("[AWRA:online-presence-untrack]", error);
         });

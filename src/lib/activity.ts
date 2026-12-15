@@ -30,7 +30,21 @@ function getLocalDateKey(date: Date): string {
 }
 
 function roundedMinutes(seconds: number): number {
-  return seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0;
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.max(1, Math.round(seconds / 60))
+    : 0;
+}
+
+function getLedgerDays(
+  ledger: ActivityLedger | null | undefined,
+): ActivityLedger["days"] {
+  const days = ledger?.days;
+  return days && typeof days === "object" && !Array.isArray(days) ? days : {};
+}
+
+function nonNegativeFinite(value: unknown): number {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(0, number) : 0;
 }
 
 export function getActivityMinutesForLocalDate(
@@ -39,16 +53,18 @@ export function getActivityMinutesForLocalDate(
 ): number {
   const dayStart = new Date(date);
   dayStart.setHours(0, 0, 0, 0);
-  const seconds = Math.max(0, Number(ledger.days[getLocalDateKey(dayStart)]?.seconds) || 0);
+  const seconds = nonNegativeFinite(
+    getLedgerDays(ledger)[getLocalDateKey(dayStart)]?.seconds,
+  );
   return roundedMinutes(seconds);
 }
 
 export function getTotalActivityMinutes(ledger: ActivityLedger, fallbackMinutes = 0): number {
-  const seconds = Object.values(ledger.days).reduce(
-    (total, day) => total + Math.max(0, Number(day?.seconds) || 0),
+  const seconds = Object.values(getLedgerDays(ledger)).reduce(
+    (total, day) => total + nonNegativeFinite(day?.seconds),
     0,
   );
-  return Math.max(roundedMinutes(seconds), Math.max(0, Number(fallbackMinutes) || 0));
+  return Math.max(roundedMinutes(seconds), nonNegativeFinite(fallbackMinutes));
 }
 
 export async function logCompletedSessionMinutes(
