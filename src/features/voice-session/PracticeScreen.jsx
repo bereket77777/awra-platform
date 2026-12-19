@@ -5,6 +5,7 @@ import NotificationsPanel from "../../components/NotificationsPanel.tsx";
 import PracticeReminderBanner from "../../components/PracticeReminderBanner.jsx";
 import awra3dHero from "../../assets/awra-3d-hero.png";
 import { utcScheduleToLocal } from "../../lib/taskSchedule.js";
+import { getWindowStatus } from "../../utils/speakingWindows.ts";
 
 function getLocalDateKey(date) {
   const year = date.getFullYear();
@@ -375,8 +376,16 @@ export default function PracticeScreen({
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("practice");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [windowStatus, setWindowStatus] = useState(() => getWindowStatus());
   const profileRef = useRef(null);
   const accountName = profile?.display_name || displayName;
+
+  useEffect(() => {
+    const refreshWindowStatus = () => setWindowStatus(getWindowStatus());
+    refreshWindowStatus();
+    const intervalId = window.setInterval(refreshWindowStatus, 1_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
 
   useEffect(() => {
     function handlePointerDown(event) {
@@ -427,28 +436,30 @@ export default function PracticeScreen({
               </span>
             )}
           </button>
-          <div
-            className={`awra-online awra-online--header${onlineUsersStatus === "connected" ? "" : " awra-online--unavailable"}`}
-            role="status"
-            aria-live="polite"
-            aria-label={onlineUsersStatus === "connected" && onlineCount !== null
-              ? `${onlineCount} users online`
-              : onlineUsersStatus === "loading"
-                ? "Checking online users"
-                : "Online count unavailable"}
-          >
-            <span className="awra-online__dot" aria-hidden="true" />
-            <span>{onlineUsersStatus === "connected" && onlineCount !== null
-              ? `${onlineCount} online`
-              : onlineUsersStatus === "loading"
-                ? "Syncing…"
-                : "Offline"}</span>
-          </div>
+          {windowStatus.isOpen && (
+            <div
+              className={`awra-online awra-online--header${onlineUsersStatus === "connected" ? "" : " awra-online--unavailable"}`}
+              role="status"
+              aria-live="polite"
+              aria-label={onlineUsersStatus === "connected" && onlineCount !== null
+                ? `${onlineCount} users online`
+                : onlineUsersStatus === "loading"
+                  ? "Checking online users"
+                  : "Online count unavailable"}
+            >
+              <span className="awra-online__dot" aria-hidden="true" />
+              <span>{onlineUsersStatus === "connected" && onlineCount !== null
+                ? `${onlineCount} online`
+                : onlineUsersStatus === "loading"
+                  ? "Syncing…"
+                  : "Offline"}</span>
+            </div>
+          )}
         </div>
       </header>
 
       <main className="awra-practice">
-        {sessionCompletionMessage && (
+        {windowStatus.isOpen && sessionCompletionMessage && (
           <aside className="awra-session-complete" role="status" aria-live="polite">
             <p>{sessionCompletionMessage}</p>
             <button type="button" onClick={onDismissSessionCompletion} aria-label="Dismiss session summary">
@@ -456,7 +467,7 @@ export default function PracticeScreen({
             </button>
           </aside>
         )}
-        {reminders.map((reminder) => (
+        {windowStatus.isOpen && reminders.map((reminder) => (
           <PracticeReminderBanner
             key={reminder.id}
             reminder={reminder}
@@ -516,20 +527,36 @@ export default function PracticeScreen({
           />
         ) : (
           <div className="awra-practice__content">
-            <section className="awra-practice__hero">
-              <AwraBigLogo />
-              <h2 className="awra-practice__heading">Ready to practice?</h2>
-              <p className="awra-practice__subtitle">{subtitle}</p>
-            </section>
+            {windowStatus.isOpen ? (
+              <>
+                <section className="awra-practice__hero">
+                  <AwraBigLogo />
+                  <h2 className="awra-practice__heading">Ready to practice?</h2>
+                  <p className="awra-practice__subtitle">{subtitle}</p>
+                </section>
 
-            <div className="awra-practice__action">
-              <button type="button" className="awra-practice-button" onClick={onPractice}>
-                Practice
-              </button>
-              <p className="awra-practice__guideline">
-                Mistakes are welcome; disrespect is not.
-              </p>
-            </div>
+                <div className="awra-practice__action">
+                  <button type="button" className="awra-practice-button" onClick={onPractice}>
+                    Join 10-Min Session
+                  </button>
+                  <p className="awra-practice__guideline">
+                    Mistakes are welcome; disrespect is not.
+                  </p>
+                </div>
+              </>
+            ) : (
+              <section className="awra-window-lock" aria-labelledby="awra-window-lock-heading">
+                <h2 id="awra-window-lock-heading">
+                  NEXT WINDOW OPENS IN <span>{windowStatus.countdown}</span>
+                </h2>
+                <p className="awra-window-lock__schedule">
+                  DAILY LIVE // 11:00 – 1:00 LT (5:00 PM – 7:00 PM EAT)
+                </p>
+                <a href="https://t.me/tAwraGroup" target="_blank" rel="noreferrer">
+                  Stay updated on Telegram
+                </a>
+              </section>
+            )}
           </div>
         )}
       </main>

@@ -17,6 +17,7 @@ import { useActivitySummary } from "../hooks/useActivitySummary.ts";
 import { useNotifications } from "../hooks/useNotifications.ts";
 import { useOnlineUsers } from "../hooks/useOnlineUsers.ts";
 import { usePracticeReminders } from "../hooks/usePracticeReminders.js";
+import { getWindowStatus } from "../utils/speakingWindows.ts";
 
 /**
  * AWRA — this pass fixes (see chat for the full writeup):
@@ -1857,6 +1858,9 @@ export default function App() {
   function startPractice() {
     setErrorMessage("");
     setSessionCompletionMessage("");
+    if (!getWindowStatus().isOpen) {
+      return;
+    }
     if (!activeUserId) {
       setErrorMessage("Sign in to start a practice session.");
       return;
